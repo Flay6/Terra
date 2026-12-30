@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.CRC32;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
@@ -21,6 +23,14 @@ public record GameData(PlayerConfig player) {
         } catch (IOException e) {
             throw new DataException("Datei nicht lesbar: " + path, e);
         }
+    }
+
+    /** Vergleichswert über alle Werte. Unterschiedliche Daten würden Vorhersage und Server auseinanderlaufen lassen. */
+    public int checksum() {
+        CRC32 crc = new CRC32();
+        crc.update(ByteBuffer.allocate(12)
+                .putFloat(player.speed()).putFloat(player.hitboxWidth()).putFloat(player.hitboxHeight()).flip());
+        return (int) crc.getValue();
     }
 
     static PlayerConfig readPlayer(Reader reader) {

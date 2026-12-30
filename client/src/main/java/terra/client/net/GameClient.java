@@ -1,7 +1,13 @@
 package terra.client.net;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
 import terra.shared.data.GameData;
 import terra.shared.entity.PlayerMovement;
+import terra.shared.entity.PlayerState;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
 import terra.shared.net.Message;
@@ -25,8 +31,21 @@ public final class GameClient {
         SERVER_CLOSED,
         SERVER_ERROR,
         SERVER_FULL,
+        WRONG_DATA,
+        TOO_MANY_MESSAGES,
+        LOGIN_TIMEOUT,
+        UNREACHABLE,
         CONNECTION_LOST
     }
+
+    /** Figur eines Mitspielers, so wie sie jetzt zu zeichnen ist. */
+    public record RemotePlayer(Message.PlayerJoined info, PlayerState state) {
+    }
+
+    /** Jedes Paket enthält die Eingaben von zwei Ticks neu, dazu alle noch unbestätigten. */
+    private static final int INPUT_INTERVAL_TICKS = 2;
+    /** So alt darf der Stand höchstens sein, auf den sich ein Zustandsupdate bezieht. */
+    private static final int SNAPSHOT_HISTORY_TICKS = 120;
 
     private final Connection connection;
     private final GameData data;
@@ -36,19 +55,28 @@ public final class GameClient {
     private long worldSeed;
     private TileMap map;
     private Prediction prediction;
+    private final Map<Integer, Message.PlayerJoined> players = new TreeMap<>();
+    private final Map<Integer, Interpolation> others = new TreeMap<>();
+    private final TreeMap<Integer, Map<Integer, PlayerState>> snapshots = new TreeMap<>();
+    private final SnapshotClock clock = new SnapshotClock();
+    private long ticks;
     private int lastServerTick;
 
-    public GameClient(Connection connection, GameData data) {
+    public GameClient(Connection connection, GameData data, String name) {
         this.connection = connection;
         this.data = data;
-        send(new Message.Hello(MessageCodec.PROTOCOL_VERSION), Connection.Delivery.RELIABLE);
+        send(new Message.Hello(MessageCodec.PROTOCOL_VERSION, data.checksum(), name));
     }
 
     /** Verarbeitet empfangene Nachrichten und danach die Eingabe eines Ticks. */
     public void tick(int buttons) {
+        ticks++;
         readMessages();
         if (status == Status.PLAYING) {
-            send(prediction.tick(buttons), Connection.Delivery.UNRELIABLE);
+            prediction.tick(buttons);
+            if (ticks % INPUT_INTERVAL_TICKS == 0) {
+                send(new Message.Inputs(lastServerTick, prediction.unconfirmed()));
+            }
         }
     }
 
@@ -83,8 +111,36 @@ public final class GameClient {
         return lastServerTick;
     }
 
-    private void send(Message.FromClient message, Connection.Delivery delivery) {
-        connection.send(MessageCodec.encode(message), delivery);
+    /** Eigener Eintrag in der Spielerliste, {@code null} kurz nach dem Beitritt. */
+    public Message.PlayerJoined self() {
+        return players.get(playerId);
+    }
+
+    public int playerCount() {
+        return players.size();
+    }
+
+    /** Alle Mitspieler zum aktuellen Zeitpunkt, {@code alpha} ist der Anteil des angefangenen Ticks. */
+    public List<RemotePlayer> others(float alpha) {
+        double tick = clock.playbackTick(ticks, alpha);
+        List<RemotePlayer> result = new ArrayList<>();
+        others.forEach((id, interpolation) -> {
+            Message.PlayerJoined info = players.get(id);
+            // Zustände kommen über UDP und können die Vorstellung des Spielers überholen.
+            if (info != null) {
+                result.add(new RemotePlayer(info, interpolation.at(tick)));
+            }
+        });
+        return result;
+    }
+
+    public Connection.Link link() {
+        return connection.link();
+    }
+
+    private void send(Message.FromClient message) {
+        byte[] bytes = MessageCodec.encode(message);
+        connection.send(bytes, MessageCodec.deliveryOf(bytes));
     }
 
     private void readMessages() {
@@ -94,7 +150,7 @@ public final class GameClient {
             byte[] bytes = connection.poll();
             if (bytes == null) {
                 if (!open) {
-                    fail(Failure.CONNECTION_LOST);
+                    fail(status == Status.CONNECTING ? Failure.UNREACHABLE : Failure.CONNECTION_LOST);
                 }
                 return;
             }
@@ -110,6 +166,8 @@ public final class GameClient {
         switch (message) {
             case Message.Welcome welcome -> start(welcome);
             case Message.Snapshot snapshot -> apply(snapshot);
+            case Message.PlayerJoined joined -> players.put(joined.playerId(), joined);
+            case Message.PlayerLeft left -> players.remove(left.playerId());
             case Message.Disconnect disconnect -> fail(toFailure(disconnect.reason()));
         }
     }
@@ -130,19 +188,28 @@ public final class GameClient {
         status = Status.PLAYING;
     }
 
-    private void apply(Message.Snapshot snapshot) throws ProtocolException {
-        if (status != Status.PLAYING) {
-            throw new ProtocolException("Zustand vor der Begrüßung");
-        }
-        if (snapshot.tick() <= lastServerTick) {
+    private void apply(Message.Snapshot snapshot) {
+        // UDP kann die Begrüßung überholen und Updates vertauschen.
+        if (status != Status.PLAYING || snapshot.tick() <= lastServerTick) {
             return;
         }
-        lastServerTick = snapshot.tick();
-        for (Message.PlayerEntry entry : snapshot.players()) {
-            if (entry.playerId() == playerId) {
-                prediction.reconcile(entry.state(), snapshot.lastInputSequence());
-            }
+        Map<Integer, PlayerState> base = snapshot.baseTick() == 0 ? Map.of() : snapshots.get(snapshot.baseTick());
+        if (base == null) {
+            return;
         }
+        Map<Integer, PlayerState> states = snapshot.applyTo(base);
+        lastServerTick = snapshot.tick();
+        snapshots.put(snapshot.tick(), states);
+        snapshots.headMap(snapshot.tick() - SNAPSHOT_HISTORY_TICKS).clear();
+        clock.received(snapshot.tick(), ticks);
+        others.keySet().retainAll(states.keySet());
+        states.forEach((id, state) -> {
+            if (id == playerId) {
+                prediction.reconcile(state, snapshot.lastInputSequence());
+            } else {
+                others.computeIfAbsent(id, key -> new Interpolation()).add(snapshot.tick(), state);
+            }
+        });
     }
 
     private void fail(Failure reason) {
@@ -158,6 +225,9 @@ public final class GameClient {
             case SERVER_CLOSED -> Failure.SERVER_CLOSED;
             case SERVER_ERROR -> Failure.SERVER_ERROR;
             case SERVER_FULL -> Failure.SERVER_FULL;
+            case WRONG_DATA -> Failure.WRONG_DATA;
+            case TOO_MANY_MESSAGES -> Failure.TOO_MANY_MESSAGES;
+            case LOGIN_TIMEOUT -> Failure.LOGIN_TIMEOUT;
         };
     }
 }

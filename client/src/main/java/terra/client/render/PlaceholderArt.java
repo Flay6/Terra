@@ -17,6 +17,10 @@ final class PlaceholderArt {
     static final int PLAYER_HEIGHT = 24;
     static final int PLAYER_FRAMES = 4;
 
+    /** Farbe je Spielerplatz: Rot, Blau, Gelb, Violett. */
+    private static final int[] SHIRT = {0xc8453aff, 0x2f6fc4ff, 0xd9a520ff, 0x8a4bbdff};
+    private static final int[] SHIRT_LIGHT = {0xe2694fff, 0x5b9ae6ff, 0xf3cb55ff, 0xb079deff};
+
     private static final int OUTLINE = 0x17382fff;
     private static final int SHADOW = 0x12304066;
 
@@ -75,17 +79,18 @@ final class PlaceholderArt {
     }
 
     /** Spalten: Laufphasen. Zeilen: Blickrichtungen in der Reihenfolge von {@link Direction}. */
-    static Pixmap player() {
+    static Pixmap player(int slot) {
         Pixmap pixmap = empty(PLAYER_WIDTH * PLAYER_FRAMES, PLAYER_HEIGHT * Direction.values().length);
         for (Direction direction : Direction.values()) {
             for (int frame = 0; frame < PLAYER_FRAMES; frame++) {
-                drawPlayer(pixmap, frame * PLAYER_WIDTH, direction.ordinal() * PLAYER_HEIGHT, direction, frame);
+                drawPlayer(pixmap, frame * PLAYER_WIDTH, direction.ordinal() * PLAYER_HEIGHT, direction, frame, slot);
             }
         }
         return pixmap;
     }
 
-    private static void drawPlayer(Pixmap pixmap, int left, int top, Direction direction, int frame) {
+    private static void drawPlayer(Pixmap pixmap, int left, int top, Direction direction, int frame,
+                                   int slot) {
         int leftLeg = frame == 1 ? 2 : 0;
         int rightLeg = frame == 3 ? 2 : 0;
         int bob = frame % 2;
@@ -95,8 +100,8 @@ final class PlaceholderArt {
         fill(pixmap, 0x5b4636ff, left + 5, top + 16, 2, 5 - leftLeg);
         fill(pixmap, 0x5b4636ff, left + 9, top + 16, 2, 5 - rightLeg);
         fill(pixmap, OUTLINE, left + 2, top + 9 + bob, 12, 8);
-        fill(pixmap, 0xc8453aff, left + 3, top + 10 + bob, 10, 6);
-        fill(pixmap, 0xe2694fff, left + 4, top + 10 + bob, 8, 2);
+        fill(pixmap, SHIRT[slot], left + 3, top + 10 + bob, 10, 6);
+        fill(pixmap, SHIRT_LIGHT[slot], left + 4, top + 10 + bob, 8, 2);
         fill(pixmap, OUTLINE, left + 3, top + 1 + bob, 10, 9);
         fill(pixmap, 0xf0c39aff, left + 4, top + 2 + bob, 8, 7);
         fill(pixmap, 0x6b4128ff, left + 4, top + 2 + bob, 8, direction == Direction.UP ? 6 : 2);

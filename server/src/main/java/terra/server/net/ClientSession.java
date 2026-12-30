@@ -1,6 +1,10 @@
 package terra.server.net;
 
+import java.util.Map;
+import java.util.TreeMap;
+
 import terra.server.entity.ServerPlayer;
+import terra.shared.entity.PlayerState;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
 import terra.shared.net.Message;
@@ -8,15 +12,30 @@ import terra.shared.net.MessageCodec;
 
 /** Verbindung eines Clients aus Sicht des Servers. Der Spieler fehlt bis zur Anmeldung. */
 public final class ClientSession {
+    /** Ältere Bestätigungen zählen nicht mehr, dann geht der vollständige Stand hinaus. */
+    static final int SNAPSHOT_HISTORY_TICKS = 120;
+    /** Ein Client sendet rund 30 Nachrichten/s. Erlaubt sind 120/s, dazu ein Vorrat für Aussetzer. */
+    private static final int MESSAGES_PER_TICK = 2;
+    private static final int MAX_MESSAGE_BUDGET = 240;
+
     private final Connection connection;
+    private final int connectedTick;
+    private final TreeMap<Integer, Map<Integer, PlayerState>> sentSnapshots = new TreeMap<>();
+    private int confirmedSnapshot;
+    private int messageBudget = MAX_MESSAGE_BUDGET;
     private ServerPlayer player;
 
-    public ClientSession(Connection connection) {
+    public ClientSession(Connection connection, int connectedTick) {
         this.connection = connection;
+        this.connectedTick = connectedTick;
     }
 
     public Connection connection() {
         return connection;
+    }
+
+    public int connectedTick() {
+        return connectedTick;
     }
 
     public ServerPlayer player() {
@@ -27,12 +46,39 @@ public final class ClientSession {
         player = newPlayer;
     }
 
-    public void send(Message.FromServer message, Connection.Delivery delivery) {
-        connection.send(MessageCodec.encode(message), delivery);
+    public void refillMessageBudget() {
+        messageBudget = Math.min(messageBudget + MESSAGES_PER_TICK, MAX_MESSAGE_BUDGET);
+    }
+
+    /** Liefert {@code false}, wenn der Client dauerhaft zu viel sendet. */
+    public boolean spendMessage() {
+        return --messageBudget >= 0;
+    }
+
+    /** Werte, die nie gesendet wurden, bleiben ohne Wirkung. */
+    public void confirmSnapshot(int tick) {
+        if (tick > confirmedSnapshot && sentSnapshots.containsKey(tick)) {
+            confirmedSnapshot = tick;
+            sentSnapshots.headMap(tick).clear();
+        }
+    }
+
+    /** Sendet nur die Unterschiede zum letzten bestätigten Stand. */
+    public void sendSnapshot(int tick, Map<Integer, PlayerState> players) {
+        sentSnapshots.headMap(tick - SNAPSHOT_HISTORY_TICKS).clear();
+        Map<Integer, PlayerState> base = sentSnapshots.get(confirmedSnapshot);
+        send(Message.Snapshot.between(base == null ? 0 : confirmedSnapshot, base == null ? Map.of() : base,
+                tick, players, player.lastProcessedSequence()));
+        sentSnapshots.put(tick, players);
+    }
+
+    public void send(Message.FromServer message) {
+        byte[] bytes = MessageCodec.encode(message);
+        connection.send(bytes, MessageCodec.deliveryOf(bytes));
     }
 
     public void disconnect(DisconnectReason reason) {
-        send(new Message.Disconnect(reason), Connection.Delivery.RELIABLE);
+        send(new Message.Disconnect(reason));
         connection.close();
     }
 }

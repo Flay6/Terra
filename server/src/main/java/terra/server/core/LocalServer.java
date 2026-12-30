@@ -1,5 +1,6 @@
 package terra.server.core;
 
+import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 
@@ -9,8 +10,12 @@ import terra.shared.data.GameData;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
 import terra.shared.net.MemoryConnection;
+import terra.shared.net.NetworkHost;
 
-/** Lässt einen {@link GameServer} mit 60 Ticks/s in einem eigenen Thread im selben Programm laufen. */
+/**
+ * Lässt einen {@link GameServer} mit 60 Ticks/s in einem eigenen Thread laufen: für Singleplayer ohne
+ * offenen Port, beim Hosten und als eigener Prozess zusätzlich mit Netzwerk.
+ */
 public final class LocalServer implements AutoCloseable {
     private static final Logger LOG = System.getLogger(LocalServer.class.getName());
     private static final int MAX_CATCH_UP_TICKS = 10;
@@ -18,18 +23,41 @@ public final class LocalServer implements AutoCloseable {
 
     private final GameServer server;
     private final Thread thread;
+    private final NetworkHost network;
     private volatile boolean running = true;
 
-    private LocalServer(GameServer server) {
+    private LocalServer(GameServer server, NetworkHost network) {
         this.server = server;
+        this.network = network;
         this.thread = new Thread(this::run, "terra-server");
         this.thread.setDaemon(true);
     }
 
     public static LocalServer start(long worldSeed, GameData data) {
-        LocalServer local = new LocalServer(new GameServer(worldSeed, data));
+        LocalServer local = new LocalServer(new GameServer(worldSeed, data), null);
         local.thread.start();
         return local;
+    }
+
+    /**
+     * Startet den Server mit offenem Port für Mitspieler, bei 0 mit einem freien.
+     *
+     * @throws IOException wenn der Port belegt oder nicht erlaubt ist
+     */
+    public static LocalServer host(long worldSeed, GameData data, int port) throws IOException {
+        GameServer server = new GameServer(worldSeed, data);
+        LocalServer local = new LocalServer(server, NetworkHost.open(port, server::accept));
+        local.thread.start();
+        return local;
+    }
+
+    /** Offener Port oder 0 ohne Netzwerk. */
+    public int port() {
+        return network == null ? 0 : network.port();
+    }
+
+    public boolean isRunning() {
+        return thread.isAlive();
     }
 
     /** Öffnet eine Verbindung im Speicher und liefert die Seite des Clients. */
@@ -61,6 +89,9 @@ public final class LocalServer implements AutoCloseable {
             reason = DisconnectReason.SERVER_ERROR;
         }
         server.disconnectAll(reason);
+        if (network != null) {
+            network.close();
+        }
     }
 
     private void loop() {

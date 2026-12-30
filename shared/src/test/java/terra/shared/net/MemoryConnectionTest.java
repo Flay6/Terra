@@ -30,7 +30,7 @@ class MemoryConnectionTest {
         }
         pair.server().send(new byte[] {2}, Delivery.RELIABLE);
         assertTrue(pair.client().isOpen());
-        for (int i = 0; i < MemoryConnection.MAX_WAITING_UNRELIABLE; i++) {
+        for (int i = 0; i < Inbox.MAX_WAITING_UNRELIABLE; i++) {
             assertArrayEquals(new byte[] {1}, pair.client().poll());
         }
         assertArrayEquals(new byte[] {2}, pair.client().poll());

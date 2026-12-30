@@ -12,7 +12,7 @@ genannten Namen ablegen und neu starten.
 | `sprites/rock.png` | 16x16 | 16x16 | 1 Bild | Platzhalter |
 | `sprites/bush.png` | 16x16 | 16x16 | 1 Bild | Platzhalter |
 | `sprites/tree.png` | 48x64 | 48x64 | 1 Bild, Stamm unten mittig | Platzhalter |
-| `sprites/player.png` | 64x96 | 16x24 | 4 Laufphasen (Spalten), Zeilen: unten, links, rechts, oben | Platzhalter |
+| `sprites/player1.png` bis `sprites/player4.png` | 64x96 | 16x24 | 4 Laufphasen (Spalten), Zeilen: unten, links, rechts, oben. Je Spielerplatz eine Datei: Rot, Blau, Gelb, Violett | Platzhalter |
 
 Weitere Dateien:
 

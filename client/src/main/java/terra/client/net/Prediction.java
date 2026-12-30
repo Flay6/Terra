@@ -1,17 +1,19 @@
 package terra.client.net;
 
 import java.util.ArrayDeque;
+import java.util.List;
 
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
 import terra.shared.net.Message;
+import terra.shared.net.MessageCodec;
 
 /**
  * Bewegt die eigene Figur sofort und gleicht sie mit dem Server ab. Weicht der Server ab, gilt sein
  * Zustand; unbestätigte Eingaben werden darauf erneut angewendet, der sichtbare Sprung wird geglättet.
  */
 public final class Prediction {
-    private static final int MAX_UNCONFIRMED = 120;
+    private static final int MAX_UNCONFIRMED = MessageCodec.MAX_INPUTS;
     private static final float SNAP_DISTANCE = 32;
     private static final float OFFSET_DECAY = 0.85f;
     private static final float OFFSET_END = 0.05f;
@@ -31,8 +33,8 @@ public final class Prediction {
         this.current = start;
     }
 
-    /** Rechnet einen Tick voraus und liefert die Eingabe, die an den Server gehen muss. */
-    public Message.Input tick(int buttons) {
+    /** Rechnet einen Tick voraus. */
+    public void tick(int buttons) {
         Message.Input input = new Message.Input(nextSequence++, buttons);
         if (unconfirmed.size() == MAX_UNCONFIRMED) {
             unconfirmed.remove();
@@ -42,7 +44,11 @@ public final class Prediction {
         current = movement.step(current, buttons);
         offsetX = decay(offsetX);
         offsetY = decay(offsetY);
-        return input;
+    }
+
+    /** Eingaben, die der Server noch nicht verrechnet hat, älteste zuerst. */
+    public List<Message.Input> unconfirmed() {
+        return List.copyOf(unconfirmed);
     }
 
     public void reconcile(PlayerState confirmed, int lastProcessedSequence) {

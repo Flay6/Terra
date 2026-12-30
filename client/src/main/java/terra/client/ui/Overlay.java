@@ -12,6 +12,7 @@ import terra.client.render.PixelViewport;
 public final class Overlay implements Disposable {
     private static final int MARGIN = 6;
     private static final int LINE_HEIGHT = 16;
+    private static final int NAME_WIDTH = 200;
 
     private final BitmapFont font = new BitmapFont();
 
@@ -36,11 +37,25 @@ public final class Overlay implements Disposable {
         }
     }
 
+    /** Zentrierte Zeile, {@code y} ist die Oberkante. */
+    public void drawLine(Batch batch, String text, int y, Color color) {
+        draw(batch, text, 0, y, PixelViewport.WIDTH, Align.center, color);
+    }
+
+    /** Name über einer Figur, {@code x} ist die Mitte, {@code y} die Oberkante der Figur. */
+    public void drawName(Batch batch, String name, int x, int y) {
+        draw(batch, name, x - NAME_WIDTH / 2, y + LINE_HEIGHT, NAME_WIDTH, Align.center, Color.WHITE);
+    }
+
     private void draw(Batch batch, String text, int x, int y, int align) {
+        draw(batch, text, x, y, PixelViewport.WIDTH, align, Color.WHITE);
+    }
+
+    private void draw(Batch batch, String text, int x, int y, int width, int align, Color color) {
         font.setColor(Color.BLACK);
-        font.draw(batch, text, x + 1, y - 1, PixelViewport.WIDTH, align, false);
-        font.setColor(Color.WHITE);
-        font.draw(batch, text, x, y, PixelViewport.WIDTH, align, false);
+        font.draw(batch, text, x + 1, y - 1, width, align, false);
+        font.setColor(color);
+        font.draw(batch, text, x, y, width, align, false);
     }
 
     @Override
