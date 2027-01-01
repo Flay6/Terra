@@ -8,7 +8,7 @@ subprojects {
     apply(plugin = "java-library")
 
     group = "terra"
-    version = "0.2.0"
+    version = "0.3.0"
 
     tasks.withType<JavaCompile>().configureEach {
         options.encoding = "UTF-8"

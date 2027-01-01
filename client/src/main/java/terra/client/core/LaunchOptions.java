@@ -1,9 +1,12 @@
 package terra.client.core;
 
+import java.nio.file.Path;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import terra.client.render.Quality;
 import terra.shared.net.PlayerNames;
 import terra.shared.net.ServerAddress;
 
@@ -12,9 +15,12 @@ import terra.shared.net.ServerAddress;
  *
  * @param address Server beim Beitreten, sonst nur Vorgabe für das Menü
  * @param port    Port beim Hosten
- * @param window  Fensterlage oder {@code null} für die Vorgabe
+ * @param window    Fensterlage oder {@code null} für die Vorgabe
+ * @param quality   Grafikstufe beim Start
+ * @param benchmark Ordner für Messwerte und Bilder oder {@code null} für ein normales Spiel
  */
-record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, String name, Window window) {
+record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, String name, Window window,
+                     Quality quality, Path benchmark) {
     static final String USAGE = """
             Erlaubte Optionen:
               --single             direkt in den Einzelspieler
@@ -22,7 +28,9 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
               --join=<IP[:Port]>   direkt beitreten
               --seed=<Zahl>        feste Karte (Einzelspieler und Hosten)
               --name=<Name>        Spielername
-              --window=<Breite>x<Höhe>+<X>+<Y>""";
+              --window=<Breite>x<Höhe>+<X>+<Y>
+              --quality=<Stufe>    Grafikstufe low, medium oder high
+              --benchmark=<Ordner> Grafik messen, Bilder speichern und beenden (sonst Einzelspieler, auch mit --join)""";
     private static final Pattern WINDOW = Pattern.compile("(\\d{1,5})x(\\d{1,5})\\+(\\d{1,5})\\+(\\d{1,5})");
 
     enum Mode {
@@ -42,6 +50,8 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
         long seed = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
         String name = PlayerNames.DEFAULT;
         Window window = null;
+        Quality quality = Quality.HIGH;
+        Path benchmark = null;
         for (String argument : args) {
             int equals = argument.indexOf('=');
             String option = equals < 0 ? argument : argument.substring(0, equals);
@@ -59,10 +69,15 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
                 case "--seed" -> seed = parseSeed(required(option, value));
                 case "--name" -> name = parseName(required(option, value));
                 case "--window" -> window = parseWindow(required(option, value));
+                case "--quality" -> quality = parseQuality(required(option, value));
+                case "--benchmark" -> benchmark = Path.of(required(option, value));
                 default -> throw new IllegalArgumentException("Unbekannte Option: " + argument + "\n" + USAGE);
             }
         }
-        return new LaunchOptions(mode, address, port, seed, name, window);
+        if (benchmark != null && mode == Mode.MENU) {
+            mode = Mode.SINGLE;
+        }
+        return new LaunchOptions(mode, address, port, seed, name, window, quality, benchmark);
     }
 
     private static Mode choose(Mode current, Mode wanted) {
@@ -93,6 +108,14 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
                     + " Buchstaben, Ziffern, Leerzeichen oder . _ -)");
         }
         return value;
+    }
+
+    private static Quality parseQuality(String value) {
+        try {
+            return Quality.valueOf(value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Unbekannte Grafikstufe: " + value + " (low, medium oder high)", e);
+        }
     }
 
     private static Window parseWindow(String value) {

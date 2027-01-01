@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 
 import terra.client.core.LaunchOptions.Mode;
 import terra.client.net.GameClient;
+import terra.client.render.Effect;
+import terra.client.render.Quality;
 import terra.client.ui.MainMenu;
 import terra.shared.net.ServerAddress;
 
@@ -23,9 +25,10 @@ class LaunchOptionsTest {
     @Test
     void readsOptions() {
         assertEquals(Mode.MENU, parse().mode());
-        LaunchOptions host = parse("--host=5000", "--seed=-42", "--name=Jörg", "--window=640x360+20+40");
+        LaunchOptions host = parse("--host=5000", "--seed=-42", "--name=Jörg", "--window=640x360+20+40",
+                "--quality=low");
         assertEquals(new LaunchOptions(Mode.HOST, new ServerAddress("127.0.0.1", 47800), 5000, -42, "Jörg",
-                new LaunchOptions.Window(640, 360, 20, 40)), host);
+                new LaunchOptions.Window(640, 360, 20, 40), Quality.LOW, null), host);
         assertEquals(47800, parse("--host").port());
         LaunchOptions join = parse("--join=192.168.0.5");
         assertEquals(Mode.JOIN, join.mode());
@@ -35,7 +38,7 @@ class LaunchOptionsTest {
     @Test
     void rejectsInvalidOptions() {
         for (String option : List.of("--seed=abc", "--seed", "--foo", "--join", "--join=", "--host=0", "--name=",
-                "--window=640", "42")) {
+                "--window=640", "--quality=ultra", "--benchmark", "42")) {
             assertThrows(IllegalArgumentException.class, () -> parse(option), option);
         }
         assertThrows(IllegalArgumentException.class, () -> parse("--host", "--single"));
@@ -57,13 +60,19 @@ class LaunchOptionsTest {
     }
 
     @Test
-    void everyFailureHasText() throws IOException {
+    void everyFailureAndGraphicsOptionHasText() throws IOException {
         Properties texts = new Properties();
         try (InputStream stream = LaunchOptionsTest.class.getResourceAsStream("/i18n/texts.properties")) {
             texts.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
         }
         for (GameClient.Failure failure : GameClient.Failure.values()) {
             assertTrue(texts.containsKey("failure." + failure.name().toLowerCase(Locale.ROOT)), failure.name());
+        }
+        for (Effect effect : Effect.values()) {
+            assertTrue(texts.containsKey("effect." + effect.name().toLowerCase(Locale.ROOT)), effect.name());
+        }
+        for (Quality quality : Quality.values()) {
+            assertTrue(texts.containsKey("quality." + quality.name().toLowerCase(Locale.ROOT)), quality.name());
         }
     }
 

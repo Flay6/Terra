@@ -28,6 +28,8 @@ public final class NetworkHost implements AutoCloseable {
     private static final int MAX_CONNECTIONS = 16;
     private static final long CLOSE_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(1500);
 
+    private static final int FREE_PORT_ATTEMPTS = 10;
+
     private final SecureRandom random = new SecureRandom();
     private final Map<Long, NetworkConnection> connections = new ConcurrentHashMap<>();
     private final EventLoopGroup group = Wire.newGroup("terra-net-server");
@@ -46,6 +48,18 @@ public final class NetworkHost implements AutoCloseable {
      * @throws IOException wenn der Port belegt oder nicht erlaubt ist
      */
     public static NetworkHost open(int port, Consumer<Connection> onConnection) throws IOException {
+        // Ein für UDP freier Port kann für TCP belegt sein. Bei freier Wahl hilft dann ein neuer Versuch.
+        for (int attempt = 1; port == 0 && attempt < FREE_PORT_ATTEMPTS; attempt++) {
+            try {
+                return bind(port, onConnection);
+            } catch (IOException e) {
+                // Nächster Versuch mit einem anderen Port.
+            }
+        }
+        return bind(port, onConnection);
+    }
+
+    private static NetworkHost bind(int port, Consumer<Connection> onConnection) throws IOException {
         NetworkHost host = new NetworkHost(onConnection);
         try {
             // Erst UDP, damit beim ersten angenommenen Client schon alles bereit ist.

@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":shared"))
     implementation(project(":server"))
     implementation(libs.gdx)
+    implementation(libs.gson)
     implementation(libs.gdx.lwjgl3)
     runtimeOnly(variantOf(libs.gdx.platform) { classifier("natives-desktop") })
 
@@ -23,6 +24,30 @@ sourceSets.main {
 
 tasks.processResources {
     exclude("ASSETS.md")
+}
+
+// Zeichnet die PNG-Dateien in assets/sprites. Gehört nicht zum Spiel, sondern nur zum Projekt.
+val art: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+    runtimeClasspath += sourceSets.main.get().output + sourceSets.main.get().runtimeClasspath
+}
+
+tasks.register<JavaExec>("generateArt") {
+    group = "application"
+    description = "Erzeugt alle Grafiken in assets/sprites neu und überschreibt dabei eigene Änderungen."
+    classpath = art.runtimeClasspath
+    mainClass = "terra.client.art.ArtGenerator"
+    systemProperty("java.awt.headless", "true")
+    args(rootProject.file("assets/sprites").path)
+}
+
+tasks.register<JavaExec>("benchmark") {
+    group = "application"
+    description = "Misst die Grafikleistung und speichert Bilder aller Szenen in client/build/benchmark."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = application.mainClass
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args("--benchmark=" + layout.buildDirectory.dir("benchmark").get().asFile.path, "--seed=42")
 }
 
 application {

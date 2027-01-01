@@ -1,6 +1,6 @@
 # Terra – STATUS
 
-Stand: 30.12.2026 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer und Koop für 1–4 Spieler
+Stand: 01.01.2027 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer und Koop für 1–4 Spieler
 
 ## Meilensteine
 
@@ -9,7 +9,7 @@ Stand: 30.12.2026 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 | 0 | Planung: Architektur, Netzwerk, Ordnerstruktur | erledigt, OK von Basti am 30.12.2026 |
 | 1 | Projektgerüst, Bewegung, Kamera, Kollision (lokaler Server) | erledigt, OK von Basti am 30.12.2026 |
 | 2 | Netzwerk-Grundlage: hosten, per IP beitreten | fertig am 30.12.2026, wartet auf OK von Basti |
-| 3 | Grafik-Demo Waldszene | offen |
+| 3 | Grafik-Demo Waldszene | fertig am 01.01.2027, wartet auf OK von Basti |
 | 4 | Kampf mit 2 Gegnertypen | offen |
 | 5 | Dungeon-Generator | offen |
 | 6 | Unendliche Weltkarte | offen |
@@ -23,7 +23,7 @@ Stand: 30.12.2026 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 
 Quelle für den Code ist seit dem 30.12.2026 das Repository https://github.com/Flay6/Terra (öffentlich). ZIPs gibt es weiterhin zum Testen unter Windows. Build-Ausgaben gehören nicht ins Repository, `referenz.png` auch nicht, solange die Rechte am Bild ungeklärt sind.
 
-## Stand des Codes (Meilenstein 2)
+## Stand des Codes (Meilenstein 3)
 
 **Starten** (Windows, Java 21 oder neuer, im Projektordner; der erste Start lädt Gradle und Bibliotheken):
 
@@ -33,28 +33,31 @@ Quelle für den Code ist seit dem 30.12.2026 das Repository https://github.com/F
 | `.\gradlew.bat runCoop` | lokaler Server und 2 Clients in Fenstern nebeneinander (Port 47810, Ausgaben in `client/build/coop`) |
 | `.\gradlew.bat runServer --args="--port=47800 --seed=42"` | nur der Server ohne Grafik, Ende mit `stop` oder Strg+C |
 | `.\gradlew.bat build` | bauen und alle Tests ausführen |
+| `.\gradlew.bat benchmark` | 8 Szenen abspielen, FPS messen, Bilder in `client/build/benchmark` speichern (rund 15 s) |
+| `.\gradlew.bat generateArt` | alle PNGs in `assets/sprites` neu zeichnen, überschreibt eigene Bilder |
 
-Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--seed=Zahl`, `--name=Name`, `--window=640x360+20+60`. Ohne die ersten drei erscheint das Menü.
+Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--seed=Zahl`, `--name=Name`, `--window=640x360+20+60`, `--quality=low|medium|high`, `--benchmark=Ordner`. Ohne die ersten drei erscheint das Menü.
 
-**Tasten:** WASD bewegen, F3 Infos (FPS, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F11 Vollbild, Esc zurück zum Menü.
+**Tasten:** WASD bewegen, F3 Infos (FPS, Sprites, Uhrzeit, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F5 Grafikmenü (Stufe, Uhrzeit, Ort, jeder Effekt einzeln), F11 Vollbild, Esc zurück zum Menü.
 
 **Was es gibt**
-- `shared`: fester Zeitschritt, SplitMix64, Testkarte aus Seed (`TestMapGenerator`), Kollision, `PlayerMovement`, Nachrichten und Codec. Transport: `MemoryConnection` (Singleplayer), `NetworkClient`, `NetworkHost` und `NetworkConnection` (Netty), `SimulatedConnection` (Ping, Schwankung, Verlust).
+- `shared`: fester Zeitschritt, SplitMix64, Testkarte aus Seed mit Hainen, Lichtungen und Fackeln (`TestMapGenerator`), Kollision, `PlayerMovement`, Uhrzeit aus dem Server-Tick (`WorldConfig`, `data/world.json`), Nachrichten und Codec. Transport: `MemoryConnection` (Singleplayer), `NetworkClient`, `NetworkHost` und `NetworkConnection` (Netty), `SimulatedConnection` (Ping, Schwankung, Verlust).
 - `server`: `GameServer` (Simulation, Anmeldung, Prüfung der Client-Daten, Unterschiede je Client), `LocalServer` (Thread mit 60 Ticks/s, wahlweise mit offenem Port), `ServerLauncher` (eigener Prozess).
-- `client`: `GameClient`, `Prediction`, `Interpolation`, `SnapshotClock` (alles ohne Grafik testbar), `GameSession` (Einzelspieler, Hosten, Beitreten), Startmenü, Figuren mit Farbe je Platz und Namen darüber.
+- `client`: `GameClient`, `Prediction`, `Interpolation`, `SnapshotClock`, `GameSession`, Startmenü, Grafikmenü, `Benchmark` und die Grafik aus Meilenstein 3 (siehe „Rendering").
+- `client/src/art`: zeichnet alle Sprites per Code. Gehört nicht zum ausgelieferten Spiel.
 
 **Was bewusst noch fehlt**
 
 | Punkt | Geplant für |
 |---|---|
+| Nahtloser Boden für sehr große Karten (bisher ein Bild je Karte) | Meilenstein 5, falls Dungeons größer werden als etwa 250x250 Tiles |
 | Identität mit Schlüsselpaar | Meilenstein 7, zusammen mit den gespeicherten Charakteren |
+| Lichtstimmung automatisch nach Ort | Meilenstein 5 und 9; die 6 Stimmungen gibt es schon, wählbar über F5 |
 | Wiederverbinden, Passwort, Kicken, einstellbares Spielerlimit | Meilenstein 10 |
-| LAN-Suche, gespeicherte Einstellungen (Name, letzte Adresse), Lobby, Pause im Singleplayer | Meilenstein 11 |
+| Grafikeinstellungen speichern, LAN-Suche, gespeicherter Name, Lobby, Pause im Singleplayer | Meilenstein 11 |
 | Nur Relevantes in der Nähe senden | Meilenstein 4, bei höchstens 4 Figuren bringt es nichts |
 
-Alle Grafiken sind Platzhalter aus Code (`PlaceholderArt`), Liste in `assets/ASSETS.md`. Tile-Kanten sind noch sichtbar.
-
-**Geprüft am 30.12.2026 unter Linux:** Build und alle Tests. Test mit 4 simulierten Clients bei 150 ms Ping, 20 ms Schwankung und 2 % Verlust: 0 Korrekturen, 0,3 % zu große Schritte bei fremden Figuren. Dazu im virtuellen Bildschirm: `runCoop`, Hosten und Beitreten über das Menü, belegter Port, nicht erreichbarer Server, Abbruch des Hosts. **Nicht getestet:** Windows, zwei verschiedene PCs, echtes Internet.
+**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle Tests, Einzelspieler im Fenster mit 1280x720, Server mit 2 Clients über UDP, `runCoop`, Ersatzbilder bei fehlenden Dateien. Gemessen ohne Bildsynchronisation: Hoch rund 1300 bis 1400 FPS, Mittel 1670, Niedrig 2160; mit 2 Clients zugleich über 900 je Client. **Nicht getestet:** schwächere oder integrierte Grafikkarten, Tastendrücke im Grafikmenü am echten Fenster (nur per Test), Vollbild, zwei verschiedene PCs, echtes Internet.
 
 ## Technik und Versionen
 
@@ -104,7 +107,21 @@ Auch der Speicher-Transport benutzt denselben Codec. Netzwerkfehler fallen so sc
 
 **Zahlen:** `double` für skalierte Werte. Gegnerleben = Basis · 1,08^Level bis Level 100, danach Wert bei 100 · (Level/100)^p, p in JSON (Startwert 3). Alle Formeln in `Balancing`.
 
-**Rendering:** Framebuffer mit 640x360, danach ganzzahlig skaliert mit schwarzen Rändern bei nicht passender Auflösung. Reihenfolge der Durchgänge wie in Abschnitt 10 der Projektanweisungen.
+**Rendering:** Framebuffer mit 640x360, danach ganzzahlig skaliert mit schwarzen Rändern bei nicht passender Auflösung. `WorldRenderer` führt die Durchgänge in dieser Reihenfolge aus:
+
+| Durchgang | Shader | Inhalt |
+|---|---|---|
+| Welt | `ground`, `world` | fertig gerechneter Boden mit bewegtem Wasser, dann alle Sprites nach y sortiert. Die Deckung des Bildes speichert die Höhe über dem Boden, 1 = leuchtet selbst |
+| Schatten | `shadow`, `blur` | Form jedes Sprites in Sonnenrichtung auf den Boden gelegt und weichgezeichnet |
+| Lichtkarte | `light` | Umgebungslicht, Sonne, Wolken, Blätterschatten, breite Lichtbahnen, dazu Punktlichter |
+| Strahlen | `compose`, `rays` | Welt mal Licht, dann Strahlen und Nebel |
+| Partikel | SpriteBatch | Pollen, Blätter, Schmetterlinge, Glühwürmchen |
+| Bloom, Farbe | `bright`, `blur`, `grade` | Leuchten, Farbton, Sättigung, Kontrast, Vignette |
+
+- `Terrain` macht aus den Tiles weiche Werte. Boden (`GroundBaker`) und Bewuchs (`Scenery`) benutzen dieselben Werte und passen so zusammen.
+- Alle Sprites liegen auf einem Atlas (1024x1024), gepackt beim Laden. Rund 5500 Sprites brauchen 3 Zeichenaufrufe.
+- Wind (`Wind`) und niedergetretenes Gras (`Trample`) verschieben nur die Oberkante der Sprites. Die Blätter bewegt der Shader in ganzen Pixeln.
+- Lichtstimmungen stehen in `assets/light/moods.json`.
 
 ## Netzwerkkonzept
 
@@ -236,7 +253,11 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 12. Zustandsupdates enthalten nur Unterschiede zum letzten vom Client bestätigten Update.
 13. Fremde Figuren werden 100 ms verzögert gezeigt (`SnapshotClock.DELAY_TICKS`).
 14. Auch der Host spielt über `Connection` im Speicher, `GameServer` kennt keinen Unterschied zwischen Host und Gast.
-15. Auf der Weltkarte entspricht das Level der Entfernung von der Basis. Jeder Weg führt damit alle 10 Level über einen Boss.
+15. Die Uhrzeit folgt aus dem Server-Tick und `world.json`, dafür gibt es keine eigene Nachricht. Uhrzeit und Ort im Grafikmenü ändern nur die eigene Ansicht.
+16. Sprites haben nur ganz deckende oder ganz leere Pixel. Durchsichtig wird etwas über ein Punktmuster, zum Beispiel Kronen vor Figuren.
+17. Die Sonne steht immer hinter der Szene, Schatten fallen nach unten. So verdeckt kein Ding seinen eigenen Schatten.
+18. Protokollversion 3: neue Karte mit Fackeln und neue Datei `world.json`.
+19. Auf der Weltkarte entspricht das Level der Entfernung von der Basis. Jeder Weg führt damit alle 10 Level über einen Boss.
 
 ## Offene Punkte
 
@@ -244,13 +265,12 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 |---|---|---|
 | Projektordner auf dem PC | – | Code liegt im Repository, zum Testen gibt es eine ZIP |
 | Schrift: bisher die Standardschrift aus libGDX | Meilenstein 11 | eigene Pixelschrift |
-| Herkunft der Grafiken | Meilenstein 3 | per Code erzeugte PNGs in `assets/`, später einzeln durch gezeichnete ersetzbar |
-| Stimmt die Grafik-Demo mit `referenz.png` überein? | Meilenstein 3 | Bild liegt in den Projektdateien unter `terra/referenz.png`, nicht im Repository; nur als Stilvorlage, nicht als Asset verwenden |
+| Trifft die Grafik-Demo den Stil von `referenz.png`? | OK zu Meilenstein 3 | Basti entscheidet. Das Bild liegt in den Projektdateien unter `terra/referenz.png`, nicht im Repository; nur als Stilvorlage, nicht als Asset verwenden |
 
 ## Bekannte Fehler
 
-Keine bekannt.
+Keine bekannt. Mit Java 26 meldet LWJGL beim Start `Unsupported JNI version detected`; das Spiel lief trotzdem ohne Probleme.
 
 ## Nächster Schritt
 
-Nach Bastis OK Meilenstein 3 in einem neuen Chat: Grafik-Demo mit kleiner Waldszene und allen Effekten aus Abschnitt 10. Vorher klären, woher die Grafiken kommen (siehe Offene Punkte).
+Nach Bastis OK Meilenstein 4 in einem neuen Chat: Kampf mit 2 Gegnertypen.

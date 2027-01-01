@@ -29,7 +29,8 @@ public final class DesktopLauncher {
         }
         config.setWindowSizeLimits(PixelViewport.WIDTH, PixelViewport.HEIGHT, -1, -1);
         config.setHdpiMode(HdpiMode.Pixels);
-        config.useVsync(true);
+        config.useVsync(options.benchmark() == null);
+        config.setForegroundFPS(0);
         new Lwjgl3Application(new TerraGame(options), config);
     }
 }

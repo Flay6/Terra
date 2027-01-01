@@ -13,7 +13,7 @@ import terra.shared.entity.PlayerState;
 
 /** Eigenes Binärformat. Beim Lesen wird jeder Wert geprüft, überzählige Bytes gelten als Fehler. */
 public final class MessageCodec {
-    public static final int PROTOCOL_VERSION = 2;
+    public static final int PROTOCOL_VERSION = 3;
     public static final int MAX_MESSAGE_BYTES = 1180;
     public static final int MAX_PLAYERS = 4;
     public static final int MAX_INPUTS = 60;
