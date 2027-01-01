@@ -15,6 +15,11 @@ record Prop(SpriteSheet sheet, int variant, int x, int y, float sway, float flut
         return x - sheet.frameWidth() / 2;
     }
 
+    /** Hoch genug, um eine Figur dahinter ganz zu verdecken. */
+    boolean isCovering() {
+        return isTree() || sheet.isBuilding();
+    }
+
     boolean isTree() {
         return sheet.ordinal() <= SpriteSheet.PINE.ordinal();
     }

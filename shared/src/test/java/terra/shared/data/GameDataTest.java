@@ -50,10 +50,10 @@ class GameDataTest {
         GameData data = GameData.load();
         assertThrows(DataException.class, () -> new GameData(data.player(), data.world(), data.weapons(),
                 data.projectiles().subList(0, 1), data.enemies(), data.balancing(),
-                data.dungeon(), data.worldMap()));
+                data.dungeon(), data.worldMap(), data.base(), data.loot()));
         assertThrows(DataException.class, () -> new GameData(data.player(), data.world(),
                 List.of(data.weapons().getFirst(), data.weapons().getFirst()), data.projectiles(), data.enemies(),
-                data.balancing(), data.dungeon(), data.worldMap()));
+                data.balancing(), data.dungeon(), data.worldMap(), data.base(), data.loot()));
     }
 
     @Test

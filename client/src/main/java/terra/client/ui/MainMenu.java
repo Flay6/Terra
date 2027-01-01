@@ -6,7 +6,7 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import terra.shared.net.PlayerNames;
 
 /** Einfaches Startmenü mit zwei Eingabefeldern. Bedienung mit Pfeiltasten und Enter oder mit der Maus. */
-public final class MainMenu {
+public final class MainMenu implements Menu {
     public enum Item {
         NAME(true),
         SINGLE(false),
@@ -59,6 +59,7 @@ public final class MainMenu {
         message = text;
     }
 
+    @Override
     public void move(int step) {
         selected = Item.values()[Math.floorMod(selected.ordinal() + step, Item.values().length)];
     }
@@ -76,6 +77,7 @@ public final class MainMenu {
         }
     }
 
+    @Override
     public void backspace() {
         if (selected == Item.NAME) {
             name = shorten(name);

@@ -9,7 +9,10 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 
 import terra.client.net.GameClient;
 import terra.client.render.PixelViewport;
+import terra.shared.base.BuildingType;
+import terra.shared.base.Resources;
 import terra.shared.core.GameConstants;
+import terra.shared.core.ShortNumber;
 import terra.shared.data.WorldMapConfig;
 import terra.shared.dungeon.Dungeon;
 import terra.shared.dungeon.Room;
@@ -28,9 +31,9 @@ public final class DungeonHud {
     private static final int TITLE_TOP = PixelViewport.HEIGHT - 24;
     private static final int LINE = 17;
     private static final int HINT_TOP = 84;
-    private static final int PANEL_WIDTH = 330;
+    private static final int PANEL_WIDTH = 400;
     private static final int PANEL_TOP = 316;
-    private static final float RESULT_SECONDS = 9;
+    private static final float RESULT_SECONDS = 12;
 
     private final WorldMapConfig config;
     private Message.DungeonEnded result;
@@ -118,13 +121,21 @@ public final class DungeonHud {
     }
 
     private void drawHint(Overlay overlay, Batch batch, Texts texts, GameClient client) {
-        int top = HINT_TOP + LINE;
+        int top = HINT_TOP + 2 * LINE;
         for (GameClient.MapPing ping : client.pings()) {
             if (!ping.player().equals(client.self())) {
                 overlay.drawLine(batch, texts.get("map.pinged", ping.player().name(), name(texts, client, ping.node())),
                         top, WorldMapScreen.colorOf(ping.player().slot()));
                 top += LINE;
             }
+        }
+        BuildingType building = client.building();
+        if (building != null) {
+            int level = client.base().level(building);
+            String key = building == BuildingType.PORTAL ? "use.upgrade_portal"
+                    : level == 0 ? "use.site" : "use.building";
+            overlay.drawLine(batch, texts.get(key, BaseTexts.name(texts, building), level),
+                    HINT_TOP, Color.GOLD);
         }
         Tile tile = client.usable();
         if (tile == null) {
@@ -136,7 +147,7 @@ public final class DungeonHud {
             case PORTAL -> portalHint(texts, client, tile);
             default -> "";
         };
-        overlay.drawLine(batch, hint, HINT_TOP, Color.GOLD);
+        overlay.drawLine(batch, hint, building == null ? HINT_TOP : HINT_TOP + LINE, Color.GOLD);
     }
 
     private String portalHint(Texts texts, GameClient client, Tile tile) {
@@ -183,6 +194,15 @@ public final class DungeonHud {
                 result.seconds() % 60)));
         lines.add(texts.get("result.kills", result.kills()));
         lines.add(texts.get("result.chests", result.chests(), result.allChests()));
+        lines.add(texts.get("result.gold", ShortNumber.format(result.gold())));
+        lines.add(texts.get("result.found", BaseTexts.list(texts, result.found())));
+        if (!result.lost().isEmpty()) {
+            lines.add(texts.get("result.lost", BaseTexts.list(texts, result.lost())));
+        }
+        Resources wasted = result.found().minus(result.lost()).minus(result.stored());
+        if (!wasted.isEmpty()) {
+            lines.add(texts.get("result.wasted", BaseTexts.list(texts, wasted)));
+        }
         if (result.result() == DungeonResult.COMPLETED) {
             lines.add(texts.get("result.unlocked"));
         }

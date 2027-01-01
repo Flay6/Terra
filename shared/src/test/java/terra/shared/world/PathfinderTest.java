@@ -41,7 +41,7 @@ class PathfinderTest {
     @Test
     void everyStepIsWalkableOnRealMaps() {
         for (long seed = 0; seed < 10; seed++) {
-            TileMap map = TestMapGenerator.generate(seed);
+            TileMap map = BaseMapGenerator.generate(seed);
             Pathfinder pathfinder = new Pathfinder(map);
             SplitMix64 random = new SplitMix64(seed);
             for (int i = 0; i < 20; i++) {

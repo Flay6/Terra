@@ -35,62 +35,11 @@ class DungeonFlowTest {
 
     private final WorldMap worldMap = new WorldMap(SEED, DATA.worldMap());
     private final GameServer server = new GameServer(SEED, DATA, 3);
-    private final List<Player> players = new ArrayList<>();
-
-    /** Ein Client, der nur das Nötigste versteht. */
-    private final class Player {
-        final Connection connection;
-        final List<Message.FromServer> received = new ArrayList<>();
-        int visit;
-        /** Knoten der Weltkarte oder 0 in der Basis. */
-        int node;
-        int sequence;
-        int buttons;
-        PlayerState state;
-
-        Player() {
-            MemoryConnection.Pair pair = MemoryConnection.createPair();
-            server.accept(pair.server());
-            connection = pair.client();
-            send(new Message.Hello(MessageCodec.PROTOCOL_VERSION, DATA.checksum(), "Anna"));
-            players.add(this);
-        }
-
-        void send(Message.FromClient message) {
-            connection.send(MessageCodec.encode(message), Delivery.RELIABLE);
-        }
-
-        void read() {
-            try {
-                byte[] bytes;
-                while ((bytes = connection.poll()) != null) {
-                    Message.FromServer message = MessageCodec.decodeFromServer(bytes);
-                    received.add(message);
-                    if (message instanceof Message.EnterArea area) {
-                        visit = area.visit();
-                        node = area.node();
-                        state = area.state();
-                        sequence = 0;
-                    }
-                }
-            } catch (ProtocolException e) {
-                throw new AssertionError(e);
-            }
-        }
-
-        <T> T last(Class<T> type) {
-            List<T> all = all(type);
-            return all.isEmpty() ? null : all.getLast();
-        }
-
-        <T> List<T> all(Class<T> type) {
-            return received.stream().filter(type::isInstance).map(type::cast).toList();
-        }
-    }
+    private final List<TestPlayer> players = new ArrayList<>();
 
     @Test
     void singlePlayerStartsAtOnceAndCanReturn() {
-        Player player = joinAtPortal();
+        TestPlayer player = joinAtPortal();
         player.send(new Message.StartDungeon(node(2).id()));
         run(3);
         assertEquals(node(2).id(), player.node);
@@ -107,8 +56,8 @@ class DungeonFlowTest {
 
     @Test
     void groupStartsOnlyWhenEveryoneIsReady() {
-        Player first = joinAtPortal();
-        Player second = join();
+        TestPlayer first = joinAtPortal();
+        TestPlayer second = join();
         first.send(new Message.StartDungeon(node(1).id()));
         run(5);
         assertEquals(0, first.node);
@@ -131,8 +80,8 @@ class DungeonFlowTest {
 
     @Test
     void refusalAndTimeoutCancelTheStart() {
-        Player first = joinAtPortal();
-        Player second = join();
+        TestPlayer first = joinAtPortal();
+        TestPlayer second = join();
         first.send(new Message.StartDungeon(node(1).id()));
         run(2);
         second.send(new Message.Answer(false));
@@ -154,7 +103,7 @@ class DungeonFlowTest {
     /** Der Client ist dem Server ein paar Ticks voraus: Der Wunsch kommt an, bevor die Figur dort am Portal steht. */
     @Test
     void requestJustBeforeReachingThePortalCounts() {
-        Player player = join();
+        TestPlayer player = join();
         player.buttons = InputButtons.UP;
         run(10);
         player.send(new Message.StartDungeon(node(1).id()));
@@ -166,7 +115,7 @@ class DungeonFlowTest {
 
     @Test
     void oldRequestIsForgotten() {
-        Player player = join();
+        TestPlayer player = join();
         player.send(new Message.StartDungeon(node(1).id()));
         run(40);
         player.buttons = InputButtons.UP;
@@ -176,12 +125,12 @@ class DungeonFlowTest {
 
     @Test
     void invalidRequestsAreIgnored() {
-        Player far = join();
+        TestPlayer far = join();
         far.send(new Message.StartDungeon(node(1).id()));
         run(3);
         assertEquals(0, far.node);
 
-        Player near = joinAtPortal();
+        TestPlayer near = joinAtPortal();
         near.send(new Message.StartDungeon(node(4).id()));
         near.send(new Message.Answer(true));
         run(3);
@@ -206,11 +155,11 @@ class DungeonFlowTest {
     /** Wer dazukommt, wartet in der Basis und sieht die Gruppe im Dungeon nicht. */
     @Test
     void latePlayerWaitsInBase() {
-        Player first = joinAtPortal();
+        TestPlayer first = joinAtPortal();
         first.send(new Message.StartDungeon(node(1).id()));
         run(3);
         assertEquals(node(1).id(), first.node);
-        Player late = joinAtPortal();
+        TestPlayer late = joinAtPortal();
         run(4);
         assertEquals(0, late.node);
         assertEquals(new Message.Progress(3, node(1).id()), late.last(Message.Progress.class));
@@ -218,7 +167,7 @@ class DungeonFlowTest {
         run(4);
         assertEquals(0, late.node);
         assertFalse(late.last(Message.ReadyCheck.class).isRunning());
-        for (Player player : players) {
+        for (TestPlayer player : players) {
             assertEquals(1, player.last(Message.Snapshot.class).players().changed().size());
         }
         leaveThroughStartPortal(first);
@@ -228,10 +177,10 @@ class DungeonFlowTest {
 
     @Test
     void dungeonClosesWhenEveryoneLeaves() {
-        Player first = joinAtPortal();
+        TestPlayer first = joinAtPortal();
         first.send(new Message.StartDungeon(node(1).id()));
         run(3);
-        Player late = join();
+        TestPlayer late = join();
         first.connection.close();
         players.remove(first);
         run(3);
@@ -242,7 +191,7 @@ class DungeonFlowTest {
     /** Verspätete Eingaben vom alten Ort dürfen die Figur am neuen nicht bewegen. */
     @Test
     void inputsOfOldAreaAreIgnored() {
-        Player player = joinAtPortal();
+        TestPlayer player = joinAtPortal();
         player.send(new Message.StartDungeon(node(1).id()));
         run(3);
         PlayerState before = player.state;
@@ -257,12 +206,12 @@ class DungeonFlowTest {
     /** Die Gruppe zeigt sich in der Basis gegenseitig Ziele, aber nicht beliebig oft und nur echte Knoten. */
     @Test
     void pingsReachEveryoneInTheBase() {
-        Player first = join();
-        Player second = join();
+        TestPlayer first = join();
+        TestPlayer second = join();
         first.send(new Message.PingNode(node(7).id()));
         first.send(new Message.PingNode(node(8).id()));
         run(2);
-        for (Player player : players) {
+        for (TestPlayer player : players) {
             assertEquals(List.of(new Message.NodePinged(1, node(7).id())), player.all(Message.NodePinged.class));
         }
         run(40);
@@ -276,10 +225,10 @@ class DungeonFlowTest {
 
     @Test
     void travellersNeitherSendNorReceivePings() {
-        Player first = joinAtPortal();
+        TestPlayer first = joinAtPortal();
         first.send(new Message.StartDungeon(node(1).id()));
         run(3);
-        Player late = join();
+        TestPlayer late = join();
         first.send(new Message.PingNode(node(1).id()));
         run(2);
         late.send(new Message.PingNode(node(2).id()));
@@ -288,7 +237,7 @@ class DungeonFlowTest {
         assertEquals(1, late.all(Message.NodePinged.class).size());
     }
 
-    private void leaveThroughStartPortal(Player player) {
+    private void leaveThroughStartPortal(TestPlayer player) {
         player.buttons = InputButtons.UP;
         run(60);
         player.buttons = InputButtons.INTERACT;
@@ -311,17 +260,18 @@ class DungeonFlowTest {
         return lane;
     }
 
-    private Player join() {
-        Player player = new Player();
-        run(1);
+    private TestPlayer join() {
+        TestPlayer player = new TestPlayer(server);
+        players.add(player);
+        run(2);
         assertNotNull(player.state);
         assertInstanceOf(Message.Welcome.class, player.received.getFirst());
         return player;
     }
 
     /** Das Portal steht vier Tiles über dem Startpunkt. */
-    private Player joinAtPortal() {
-        Player player = join();
+    private TestPlayer joinAtPortal() {
+        TestPlayer player = join();
         player.buttons = InputButtons.UP;
         run(60);
         player.buttons = 0;
@@ -331,14 +281,14 @@ class DungeonFlowTest {
 
     private void run(int ticks) {
         for (int i = 0; i < ticks; i++) {
-            for (Player player : players) {
+            for (TestPlayer player : players) {
                 if (player.visit > 0) {
                     player.send(new Message.Inputs(player.visit, 0, List.of(
                             new Message.Input(++player.sequence, PlayerInput.keys(player.buttons)))));
                 }
             }
             server.tick();
-            players.forEach(Player::read);
+            players.forEach(TestPlayer::read);
         }
     }
 }

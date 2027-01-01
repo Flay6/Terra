@@ -1,0 +1,32 @@
+{
+  "buildings": [
+    {"type": "PORTAL", "startLevel": 1, "gold": 40, "wood": 10, "stone": 25, "ore": 10},
+    {"type": "FORGE", "startLevel": 0, "gold": 40, "wood": 15, "stone": 15, "ore": 10},
+    {"type": "ALCHEMIST", "startLevel": 0, "gold": 30, "wood": 20, "stone": 10, "ore": 4},
+    {"type": "STORAGE", "startLevel": 1, "gold": 25, "wood": 25, "stone": 15, "ore": 4},
+    {"type": "TRAINING", "startLevel": 0, "gold": 35, "wood": 25, "stone": 8, "ore": 6},
+    {"type": "TRADER", "startLevel": 0, "gold": 25, "wood": 20, "stone": 8, "ore": 2}
+  ],
+  "costGrowth": 1.45,
+  "coreFromLevel": 6,
+  "coresPerLevel": 2,
+  "attackPerLevel": 0.04,
+  "healthPerLevel": 0.05,
+  "defensePerLevel": 2,
+  "lootPerLevel": 0.04,
+  "baseCapacity": 120,
+  "capacityGrowth": 1.5,
+  "potionGold": 12,
+  "potionHeal": 0.4,
+  "potionHealPerLevel": 0.04,
+  "firstPotions": 2,
+  "levelsPerPotion": 3,
+  "potionPauseSeconds": 1,
+  "tradeAmount": 10,
+  "woodPrice": 2,
+  "stonePrice": 2.5,
+  "orePrice": 4,
+  "discountPerLevel": 0.03,
+  "sellShare": 0.25,
+  "sellPerLevel": 0.06
+}

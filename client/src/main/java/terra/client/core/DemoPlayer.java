@@ -10,6 +10,7 @@ import java.util.Set;
 import terra.client.net.GameClient;
 import terra.client.net.GameClient.RemoteEnemy;
 import terra.client.net.GameClient.RemotePlayer;
+import terra.shared.base.BuildingType;
 import terra.shared.core.Angles;
 import terra.shared.core.GameConstants;
 import terra.shared.core.SplitMix64;
@@ -27,7 +28,6 @@ import terra.shared.entity.PlayerState;
 import terra.shared.world.MapNode;
 import terra.shared.world.Pathfinder;
 import terra.shared.world.Pathfinder.Tile;
-import terra.shared.world.TestMapGenerator;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
 
@@ -139,7 +139,7 @@ public final class DemoPlayer {
             }
             return 0;
         }
-        return goTo(self, map.spawnTileX(), map.spawnTileY() + TestMapGenerator.PORTAL_DISTANCE - 1);
+        return goTo(self, map.spawnTileX(), map.spawnTileY() + BuildingType.PORTAL.bottom() - 1);
     }
 
     /** Räume der Reihe nach, der Zielraum zuletzt: Rätsel lösen, Truhe öffnen, am Ende durch das Portal. */

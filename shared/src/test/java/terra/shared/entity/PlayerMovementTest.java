@@ -12,14 +12,14 @@ import terra.shared.data.AttackConfig;
 import terra.shared.data.GameData;
 import terra.shared.data.PlayerConfig;
 import terra.shared.world.Collision;
-import terra.shared.world.TestMapGenerator;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.TileMap;
 
 class PlayerMovementTest {
     private static final GameData DATA = GameData.load();
     private static final PlayerConfig CONFIG = DATA.player();
 
-    private final TileMap map = TestMapGenerator.generate(42);
+    private final TileMap map = BaseMapGenerator.generate(42);
     private final PlayerMovement movement = new PlayerMovement(map, DATA);
     private final PlayerState start = PlayerState.spawn(map.spawnX(), map.spawnY(), CONFIG);
 
@@ -58,7 +58,7 @@ class PlayerMovementTest {
     @Test
     void randomWalkNeverEntersSolidTiles() {
         for (long seed = 0; seed < 20; seed++) {
-            TileMap walkMap = TestMapGenerator.generate(seed);
+            TileMap walkMap = BaseMapGenerator.generate(seed);
             PlayerMovement walk = new PlayerMovement(walkMap, DATA);
             PlayerState state = PlayerState.spawn(walkMap.spawnX(), walkMap.spawnY(), CONFIG);
             SplitMix64 random = new SplitMix64(seed);

@@ -1,5 +1,6 @@
 import java.io.IOException
 import java.net.Socket
+import java.util.concurrent.TimeUnit
 
 plugins {
     application
@@ -84,7 +85,8 @@ tasks.register("runCoop") {
         check(!isListening()) { "Port $port ist schon belegt. Läuft runCoop bereits?" }
         val processes = mutableListOf<Process>()
         try {
-            val server = start("server", "terra.server.core.ServerLauncher", "--port=$port", "--seed=42")
+            val server = start("server", "terra.server.core.ServerLauncher", "--port=$port", "--seed=42",
+                "--home=$logDirectory/server", "--world=coop")
             processes += server
             val deadline = System.nanoTime() + 20_000_000_000L
             while (!isListening()) {
@@ -93,10 +95,15 @@ tasks.register("runCoop") {
             }
             val launcher = "terra.client.core.DesktopLauncher"
             val clients = listOf(
-                start("client1", launcher, "--join=127.0.0.1:$port", "--name=Anna", "--window=640x360+20+60"),
-                start("client2", launcher, "--join=127.0.0.1:$port", "--name=Ben", "--window=640x360+680+60"))
+                start("client1", launcher, "--join=127.0.0.1:$port", "--name=Anna", "--home=$logDirectory/anna",
+                    "--window=640x360+20+60"),
+                start("client2", launcher, "--join=127.0.0.1:$port", "--name=Ben", "--home=$logDirectory/ben",
+                    "--window=640x360+680+60"))
             processes += clients
             clients.forEach { it.waitFor() }
+            // Erst nach "stop" ist alles gespeichert.
+            server.outputStream.bufferedWriter().use { it.write("stop\n") }
+            server.waitFor(10, TimeUnit.SECONDS)
         } finally {
             processes.forEach { it.destroy() }
         }

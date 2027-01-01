@@ -75,15 +75,20 @@ public final class Hud {
             fade.a = 0.55f * hurt;
             overlay.drawFrame(batch, 10, fade);
         }
-        bar(overlay, batch, LEFT, BOTTOM + 16, BAR_WIDTH, 9, self.health() / config.health(), HEALTH);
+        bar(overlay, batch, LEFT, BOTTOM + 16, BAR_WIDTH, 9, self.health() / client.stats().health(), HEALTH);
         bar(overlay, batch, LEFT, BOTTOM + 8, BAR_WIDTH, 5, self.stamina() / config.stamina(), STAMINA);
         bar(overlay, batch, LEFT, BOTTOM, BAR_WIDTH, 5, self.mana() / config.mana(), MANA);
         overlay.drawText(batch, ShortNumber.format(Math.ceil(self.health())) + " / "
-                + ShortNumber.format(config.health()), LEFT + BAR_WIDTH + 8, BOTTOM + 27, Color.WHITE);
+                + ShortNumber.format(client.stats().health()), LEFT + BAR_WIDTH + 8, BOTTOM + 27, Color.WHITE);
         overlay.drawText(batch, texts.get("hud.weapon",
                 texts.get("weapon." + data.weapons().get(self.weapon()).id())), LEFT, BOTTOM + 44, Color.WHITE);
         drawParty(overlay, batch, client);
         drawDowned(overlay, batch, texts, client, self);
+    }
+
+    /** Platz, den die Balken der Mitspieler oben rechts einnehmen. */
+    static int partyHeight(GameClient client) {
+        return Math.max(0, client.playerCount() - 1) * PARTY_SPACING;
     }
 
     private void drawParty(Overlay overlay, Batch batch, GameClient client) {
@@ -91,7 +96,7 @@ public final class Hud {
         int left = PixelViewport.WIDTH - PARTY_BAR_WIDTH - LEFT;
         for (RemotePlayer other : client.others(0)) {
             overlay.drawText(batch, other.info().name(), left, top, Color.WHITE);
-            bar(overlay, batch, left, top - 19, PARTY_BAR_WIDTH, 4, other.state().health() / config.health(), ALLY);
+            bar(overlay, batch, left, top - 19, PARTY_BAR_WIDTH, 4, other.state().health() / client.stats().health(), ALLY);
             top -= PARTY_SPACING;
         }
     }

@@ -137,6 +137,12 @@ public final class BattleView {
                 gate ? DUST : MAGIC, 16, 70, 0.6f);
     }
 
+    /** Funken über einem gerade ausgebauten Gebäude, Mitte des Bauplatzes in Pixeln. */
+    public void showUpgrade(float x, float y) {
+        bursts.emit(x, y, DUST, 40, 90, 0.9f);
+        bursts.emit(x, y + GameConstants.TILE_SIZE, SLASH_LIGHT, 50, 130, 1.1f);
+    }
+
     public List<Figure> figures() {
         return figures;
     }
@@ -264,7 +270,7 @@ public final class BattleView {
         figures.add(new Figure(x, state.isDowned() ? y - 5 : y, sheet, column, state.facing().ordinal(), turn,
                 flash(playerFlash, info.playerId()), turn == 0 ? held(client, state, alpha) : null));
         addSwing(client, state, x, y, alpha);
-        playerTags.add(new Tag(x, y + Figure.HEIGHT, info.name(), state.health() / data.player().health()));
+        playerTags.add(new Tag(x, y + Figure.HEIGHT, info.name(), state.health() / client.stats().health()));
     }
 
     private Figure.Held held(GameClient client, PlayerState state, float alpha) {

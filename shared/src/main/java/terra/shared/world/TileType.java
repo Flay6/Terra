@@ -20,7 +20,9 @@ public enum TileType {
     RUNE_ON(13, true),
     PORTAL(14, true),
     /** Ausgang im Zielraum, solange dort noch Gegner leben. */
-    PORTAL_CLOSED(15, true);
+    PORTAL_CLOSED(15, true),
+    /** Bauplatz in der Basis. Was dort steht, hängt vom Ausbau ab, das Tile bleibt gleich. */
+    BUILDING(16, true);
 
     private static final TileType[] BY_ID = new TileType[values().length];
 

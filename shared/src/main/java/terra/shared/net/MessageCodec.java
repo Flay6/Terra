@@ -5,10 +5,16 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 
+import terra.shared.base.BaseState;
+import terra.shared.base.BuildingType;
+import terra.shared.base.Resource;
+import terra.shared.base.Resources;
 import terra.shared.core.Angles;
 import terra.shared.entity.Direction;
 import terra.shared.entity.EnemyAction;
@@ -24,7 +30,7 @@ import terra.shared.world.WorldMap;
 
 /** Eigenes Binärformat. Beim Lesen wird jeder Wert geprüft, überzählige Bytes gelten als Fehler. */
 public final class MessageCodec {
-    public static final int PROTOCOL_VERSION = 6;
+    public static final int PROTOCOL_VERSION = 7;
     public static final int MAX_MESSAGE_BYTES = 1180;
     public static final int MAX_PLAYERS = 4;
     public static final int MAX_INPUTS = 60;
@@ -40,6 +46,11 @@ public final class MessageCodec {
     private static final byte START_DUNGEON = 3;
     private static final byte ANSWER = 4;
     private static final byte PING_NODE = 5;
+    private static final byte LOGIN = 6;
+    private static final byte UPGRADE = 7;
+    private static final byte TRADE = 8;
+    private static final byte BUY_POTION = 9;
+    private static final byte DRINK_POTION = 10;
     private static final byte WELCOME = 64;
     private static final byte SNAPSHOT = 65;
     private static final byte DISCONNECT = 66;
@@ -53,6 +64,11 @@ public final class MessageCodec {
     private static final byte DUNGEON_ENDED = 74;
     private static final byte NODES_COMPLETED = 75;
     private static final byte NODE_PINGED = 76;
+    private static final byte CHALLENGE = 77;
+    private static final byte BASE_STATUS = 78;
+    private static final byte PURSE = 79;
+    private static final byte LOOT = 80;
+    private static final byte WORLD_SAVED = 81;
     /** Genauigkeit der Positionen von Gegnern und Geschossen: Achtelpixel. */
     private static final float POSITION_STEPS = 8;
 
@@ -83,7 +99,26 @@ public final class MessageCodec {
             case Message.Hello hello -> {
                 out.put(HELLO).putInt(hello.protocolVersion()).putInt(hello.dataChecksum());
                 writeName(out, hello.name());
+                out.putLong(hello.playerKey().getMostSignificantBits())
+                        .putLong(hello.playerKey().getLeastSignificantBits());
+                writeBase64(out, hello.publicKey());
             }
+            case Message.Login login -> writeBase64(out.put(LOGIN), login.signature());
+            case Message.Upgrade upgrade -> out.put(UPGRADE).put((byte) upgrade.building().ordinal())
+                    .put((byte) upgrade.level());
+            case Message.Trade trade -> out.put(TRADE).put((byte) trade.resource().ordinal()).put(flag(trade.buy()));
+            case Message.BuyPotion buy -> out.put(BUY_POTION);
+            case Message.DrinkPotion drink -> out.put(DRINK_POTION);
+            case Message.Challenge challenge -> writeBase64(out.put(CHALLENGE), challenge.nonce());
+            case Message.BaseStatus status -> {
+                out.put(BASE_STATUS);
+                status.base().levels().forEach(level -> out.put(level.byteValue()));
+                writeResources(out, status.base().stock());
+            }
+            case Message.Purse purse -> out.put(PURSE).putLong(purse.gold()).putInt(purse.potions());
+            case Message.Loot loot -> writeResources(out.put(LOOT).putFloat(loot.x()).putFloat(loot.y())
+                    .putLong(loot.gold()), loot.resources());
+            case Message.WorldSaved saved -> out.put(WORLD_SAVED).put(flag(saved.success()));
             case Message.Inputs inputs -> {
                 out.put(INPUTS).putInt(inputs.visit()).putInt(inputs.snapshotTick()).put((byte) inputs.inputs().size());
                 out.putInt(inputs.inputs().isEmpty() ? 0 : inputs.inputs().getFirst().sequence());
@@ -109,9 +144,14 @@ public final class MessageCodec {
             case Message.NodePinged pinged -> out.put(NODE_PINGED).putInt(pinged.playerId()).putInt(pinged.node());
             case Message.ReadyCheck check -> out.put(READY_CHECK).putInt(check.node()).putInt(check.starterId())
                     .putInt(check.endTick()).put((byte) check.readySlots());
-            case Message.DungeonEnded ended -> out.put(DUNGEON_ENDED).put((byte) ended.result().ordinal())
-                    .putInt(ended.node()).putInt(ended.seconds()).putInt(ended.kills())
-                    .putInt(ended.chests()).putInt(ended.allChests());
+            case Message.DungeonEnded ended -> {
+                out.put(DUNGEON_ENDED).put((byte) ended.result().ordinal())
+                        .putInt(ended.node()).putInt(ended.seconds()).putInt(ended.kills())
+                        .putInt(ended.chests()).putInt(ended.allChests()).putLong(ended.gold());
+                writeResources(out, ended.found());
+                writeResources(out, ended.stored());
+                writeResources(out, ended.lost());
+            }
             case Message.PlayerJoined joined -> {
                 out.put(PLAYER_JOINED).putInt(joined.playerId()).put((byte) joined.slot());
                 writeName(out, joined.name());
@@ -169,6 +209,16 @@ public final class MessageCodec {
                 case START_DUNGEON -> new Message.StartDungeon(readNode(in));
                 case PING_NODE -> new Message.PingNode(readNode(in));
                 case ANSWER -> new Message.Answer(readFlag(in));
+                case LOGIN -> new Message.Login(readBase64(in, LoginKey.SIGNATURE_BYTES));
+                case UPGRADE -> new Message.Upgrade(readEnum(in, BuildingType.values()), readBuildingLevel(in, 1));
+                case TRADE -> readTrade(in);
+                case BUY_POTION -> new Message.BuyPotion();
+                case DRINK_POTION -> new Message.DrinkPotion();
+                case CHALLENGE -> new Message.Challenge(readBase64(in, LoginKey.NONCE_BYTES));
+                case BASE_STATUS -> readBaseStatus(in);
+                case PURSE -> new Message.Purse(readAmount(in), readCounter(in));
+                case LOOT -> new Message.Loot(readFinite(in), readFinite(in), readAmount(in), readResources(in));
+                case WORLD_SAVED -> new Message.WorldSaved(readFlag(in));
                 case WELCOME -> new Message.Welcome(in.getInt(), in.getLong(), in.getInt());
                 case ENTER_AREA -> new Message.EnterArea(readCounter(in), readNodeOrBase(in), in.getInt(),
                         readState(in));
@@ -179,7 +229,8 @@ public final class MessageCodec {
                 case READY_CHECK -> new Message.ReadyCheck(readNodeOrBase(in), in.getInt(), readCounter(in),
                         readCount(in, (1 << MAX_PLAYERS) - 1));
                 case DUNGEON_ENDED -> new Message.DungeonEnded(readEnum(in, DungeonResult.values()), readNode(in),
-                        readCounter(in), readCounter(in), readCounter(in), readCounter(in));
+                        readCounter(in), readCounter(in), readCounter(in), readCounter(in), readAmount(in),
+                        readResources(in), readResources(in), readResources(in));
                 case SNAPSHOT -> readSnapshot(in);
                 case PLAYER_JOINED -> readPlayerJoined(in);
                 case PLAYER_LEFT -> new Message.PlayerLeft(in.getInt());
@@ -202,9 +253,66 @@ public final class MessageCodec {
         int version = in.getInt();
         if (version != PROTOCOL_VERSION) {
             in.position(in.limit());
-            return new Message.Hello(version, 0, "");
+            return new Message.Hello(version, 0, "", new UUID(0, 0), "");
         }
-        return new Message.Hello(version, in.getInt(), readName(in));
+        return new Message.Hello(version, in.getInt(), readName(in), new UUID(in.getLong(), in.getLong()),
+                readBase64(in, LoginKey.PUBLIC_KEY_BYTES));
+    }
+
+    private static Message.Trade readTrade(ByteBuffer in) throws ProtocolException {
+        Resource resource = readEnum(in, Resource.values());
+        if (!resource.isTradable()) {
+            throw new ProtocolException("Nicht handelbar: " + resource);
+        }
+        return new Message.Trade(resource, readFlag(in));
+    }
+
+    private static Message.BaseStatus readBaseStatus(ByteBuffer in) throws ProtocolException {
+        List<Integer> levels = new ArrayList<>();
+        for (int i = 0; i < BuildingType.values().length; i++) {
+            levels.add(readBuildingLevel(in, 0));
+        }
+        return new Message.BaseStatus(new BaseState(levels, readResources(in)));
+    }
+
+    private static int readBuildingLevel(ByteBuffer in, int min) throws ProtocolException {
+        int level = in.get();
+        if (level < min || level > BuildingType.MAX_LEVEL) {
+            throw new ProtocolException("Ungültige Ausbaustufe: " + level);
+        }
+        return level;
+    }
+
+    private static void writeResources(ByteBuffer out, Resources resources) {
+        for (Resource resource : Resource.values()) {
+            out.putLong(resources.get(resource));
+        }
+    }
+
+    private static Resources readResources(ByteBuffer in) throws ProtocolException {
+        Resources resources = Resources.NONE;
+        for (Resource resource : Resource.values()) {
+            resources = resources.with(resource, readAmount(in));
+        }
+        return resources;
+    }
+
+    private static long readAmount(ByteBuffer in) throws ProtocolException {
+        long amount = in.getLong();
+        if (amount < 0 || amount > Resources.MAX) {
+            throw new ProtocolException("Ungültige Menge: " + amount);
+        }
+        return amount;
+    }
+
+    private static void writeBase64(ByteBuffer out, String text) {
+        out.put(Base64.getDecoder().decode(text));
+    }
+
+    private static String readBase64(ByteBuffer in, int length) {
+        byte[] bytes = new byte[length];
+        in.get(bytes);
+        return LoginKey.encode(bytes);
     }
 
     /** Ob die Stelle auf der Karte liegt, weiß erst der Empfänger. */

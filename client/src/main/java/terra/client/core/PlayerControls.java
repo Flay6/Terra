@@ -22,9 +22,18 @@ final class PlayerControls {
     private int weapon;
     private int aim;
     private boolean useTapped;
+    private boolean started;
 
     PlayerControls(int weaponCount) {
         this.weaponCount = weaponCount;
+    }
+
+    /** Übernimmt die Waffe, mit der die gespeicherte Figur das Spiel betritt. */
+    void startWith(int startWeapon) {
+        if (!started) {
+            started = true;
+            weapon = startWeapon;
+        }
     }
 
     /** Einmal je Bild, damit auch kurze Tastendrücke zwischen zwei Ticks zählen. */

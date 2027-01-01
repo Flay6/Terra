@@ -16,6 +16,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
 
+import terra.shared.base.BaseState;
 import terra.shared.data.DungeonConfig;
 import terra.shared.dungeon.TrapCycle;
 import terra.shared.world.TileMap;
@@ -116,6 +117,11 @@ public final class WorldRenderer implements Disposable {
     /** Übernimmt ein geändertes Tile in die Landschaft. */
     public void change(int tileX, int tileY, TileType type) {
         scenery.change(tileX, tileY, type);
+    }
+
+    /** Zeigt die Gebäude der Basis in ihrer jetzigen Ausbaustufe. */
+    public void show(BaseState base) {
+        scenery.show(base);
     }
 
     /** Sprites im letzten Bild, für die Anzeige der Infos. */
@@ -248,7 +254,7 @@ public final class WorldRenderer implements Disposable {
             bend += trample.bendAt(prop.x(), prop.y(), time) * Math.min(1, prop.sway() / 2.5f);
         }
         float flutter = windy ? prop.flutter() * (0.55f + 0.6f * gust) : 0;
-        int mask = prop.isTree() ? coveredFigures(prop, figures, behind) : 0;
+        int mask = prop.isCovering() ? coveredFigures(prop, figures, behind) : 0;
         float glimmer = prop.solid() ? 0 : gust * 0.24f;
         float top = Math.min(0.9f, prop.sheet().frameHeight() / 110f);
         sprites.draw(atlas.get(prop.sheet(), prop.variant(), 0), prop.left(), prop.y(), bend, flutter, mask,
@@ -419,6 +425,13 @@ public final class WorldRenderer implements Disposable {
             float strength = (float) flicker * (0.1f + 0.62f * mood.darkness());
             pointLight(camera, torch.x(), torch.y() + TORCH_LIGHT_HEIGHT, TORCH_LIGHT_RADIUS,
                     strength, strength * 0.62f, strength * 0.27f);
+        }
+        for (Prop building : scenery.buildings()) {
+            if (building.variant() > 0) {
+                // Warmer Schein aus Tür und Fenstern, am Tag kaum zu sehen.
+                float warm = 0.08f + 0.42f * mood.darkness();
+                pointLight(camera, building.x(), building.y() + 12, 70, warm, warm * 0.66f, warm * 0.32f);
+            }
         }
         for (Prop thing : scenery.furniture()) {
             if (thing.shining()) {

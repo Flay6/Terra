@@ -9,14 +9,14 @@ import terra.shared.entity.InputButtons;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
-import terra.shared.world.TestMapGenerator;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.TileMap;
 
 class PredictionTest {
     private static final GameData DATA = GameData.load();
     private static final PlayerInput RIGHT = PlayerInput.keys(InputButtons.RIGHT);
 
-    private final TileMap map = TestMapGenerator.generate(42);
+    private final TileMap map = BaseMapGenerator.generate(42);
     private final PlayerMovement movement = new PlayerMovement(map, DATA);
     private final PlayerState start = PlayerState.spawn(map.spawnX(), map.spawnY(), DATA.player());
     private final Prediction prediction = new Prediction(movement, start);

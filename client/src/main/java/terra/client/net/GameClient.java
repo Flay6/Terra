@@ -5,6 +5,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import terra.shared.base.BaseRules;
+import terra.shared.base.BaseState;
+import terra.shared.base.BuildingType;
+import terra.shared.base.Resource;
+import terra.shared.base.Resources;
+import terra.shared.combat.Balancing;
 import terra.shared.combat.HitTest;
 import terra.shared.core.GameConstants;
 import terra.shared.data.AttackConfig;
@@ -16,6 +22,7 @@ import terra.shared.entity.EnemyState;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.PlayerStats;
 import terra.shared.entity.ProjectileState;
 import terra.shared.entity.Spectating;
 import terra.shared.net.Connection;
@@ -24,10 +31,10 @@ import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.ProtocolException;
 import terra.shared.net.WorldState;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.MapNode;
 import terra.shared.world.MapProgress;
 import terra.shared.world.Pathfinder.Tile;
-import terra.shared.world.TestMapGenerator;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
 import terra.shared.world.WorldMap;
@@ -50,6 +57,9 @@ public final class GameClient {
         WRONG_DATA,
         TOO_MANY_MESSAGES,
         LOGIN_TIMEOUT,
+        ALREADY_ONLINE,
+        WRONG_IDENTITY,
+        SAVE_BROKEN,
         UNREACHABLE,
         CONNECTION_LOST
     }
@@ -84,6 +94,9 @@ public final class GameClient {
 
     private final Connection connection;
     private final GameData data;
+    private final Identity identity;
+    private final Balancing balancing;
+    private final BaseRules rules;
     private Status status = Status.CONNECTING;
     private Failure failure;
     private int playerId;
@@ -99,6 +112,14 @@ public final class GameClient {
     private final Map<Integer, TimedPing> pings = new TreeMap<>();
     private Message.ReadyCheck readyCheck = Message.ReadyCheck.NONE;
     private Message.DungeonEnded lastResult;
+    private BaseState base;
+    private PlayerStats stats;
+    private Message.Purse purse = Message.Purse.EMPTY;
+    /** Im laufenden Dungeon gesammelt, gehört der ganzen Gruppe. */
+    private Resources haul = Resources.NONE;
+    private final List<Message.Loot> loot = new ArrayList<>();
+    /** Ergebnis des letzten Speicherns oder {@code null}, wenn es schon abgeholt ist. */
+    private Boolean saved;
     private final List<Message.TileChanged> tileChanges = new ArrayList<>();
     private Prediction prediction;
     private final Map<Integer, Message.PlayerJoined> players = new TreeMap<>();
@@ -114,18 +135,29 @@ public final class GameClient {
     private long ticks;
     private int lastServerTick;
 
-    public GameClient(Connection connection, GameData data, String name) {
+    public GameClient(Connection connection, GameData data, String name, Identity identity) {
         this.connection = connection;
         this.data = data;
+        this.identity = identity;
+        this.balancing = new Balancing(data);
+        this.rules = new BaseRules(balancing);
+        this.base = balancing.newBase();
+        this.stats = balancing.playerStats(base);
         this.shots = new Shots(data);
-        send(new Message.Hello(MessageCodec.PROTOCOL_VERSION, data.checksum(), name));
+        send(new Message.Hello(MessageCodec.PROTOCOL_VERSION, data.checksum(), name, identity.id(),
+                identity.publicKey()));
     }
 
     /** Verarbeitet empfangene Nachrichten und danach die Eingabe eines Ticks. */
     public void tick(PlayerInput input) {
         ticks++;
+        boolean joined = status == Status.PLAYING;
         readMessages();
         if (status == Status.PLAYING) {
+            if (!joined) {
+                // Die Waffe steht erst jetzt fest, eine andere in der ersten Eingabe würde sie wechseln.
+                input = new PlayerInput(0, 0, prediction.state().weapon(), 0);
+            }
             int viewTick = (int) Math.max(0, Math.round(clock.playbackTick(ticks, 0)));
             prediction.tick(input.seenAt(viewTick));
             if (movement.isRelease(prediction.state())) {
@@ -203,6 +235,84 @@ public final class GameClient {
         return lastResult;
     }
 
+    /** Stand der gemeinsamen Basis. */
+    public BaseState base() {
+        return base;
+    }
+
+    /** Was in der Basis gerade möglich ist, nach denselben Regeln wie auf dem Server. */
+    public BaseRules rules() {
+        return rules;
+    }
+
+    public Balancing balancing() {
+        return balancing;
+    }
+
+    /** Werte aller Figuren dieser Welt, sie wachsen mit der Basis. */
+    public PlayerStats stats() {
+        return stats;
+    }
+
+    /** Eigenes Gold und eigene Tränke. */
+    public Message.Purse purse() {
+        return purse;
+    }
+
+    /** Im laufenden Dungeon gesammelte Rohstoffe der Gruppe. */
+    public Resources haul() {
+        return haul;
+    }
+
+    /** Beute seit dem letzten Aufruf. */
+    public List<Message.Loot> drainLoot() {
+        List<Message.Loot> result = List.copyOf(loot);
+        loot.clear();
+        return result;
+    }
+
+    /** Ergebnis des letzten Speicherns auf dem Server, {@code null} ohne neues. */
+    public Boolean pollSaved() {
+        Boolean result = saved;
+        saved = null;
+        return result;
+    }
+
+    /** Gebäude der Basis, vor dem die eigene Figur steht, sonst {@code null}. */
+    public BuildingType building() {
+        if (dungeon != null || prediction == null || prediction.state().isOut() || isHelping()) {
+            return null;
+        }
+        return BuildingType.near(map, prediction.state().x(), prediction.state().y());
+    }
+
+    /** Bittet um den nächsten Ausbau. Ob das geht, entscheidet der Server. */
+    public void upgrade(BuildingType type) {
+        if (base.level(type) < BuildingType.MAX_LEVEL) {
+            request(new Message.Upgrade(type, base.level(type) + 1));
+        }
+    }
+
+    public void trade(Resource resource, boolean buy) {
+        request(new Message.Trade(resource, buy));
+    }
+
+    public void buyPotion() {
+        request(new Message.BuyPotion());
+    }
+
+    public void drinkPotion() {
+        if (purse.potions() > 0) {
+            request(new Message.DrinkPotion());
+        }
+    }
+
+    private void request(Message.FromClient message) {
+        if (status == Status.PLAYING) {
+            send(message);
+        }
+    }
+
     /** Geänderte Tiles seit dem letzten Aufruf, in {@link #map} schon eingetragen. */
     public List<Message.TileChanged> drainTileChanges() {
         List<Message.TileChanged> result = List.copyOf(tileChanges);
@@ -212,16 +322,12 @@ public final class GameClient {
 
     /** Bittet um den Aufbruch zu einem Knoten der Weltkarte. Ob das geht, entscheidet der Server. */
     public void requestDungeon(int node) {
-        if (status == Status.PLAYING) {
-            send(new Message.StartDungeon(node));
-        }
+        request(new Message.StartDungeon(node));
     }
 
     /** Zeigt der Gruppe einen Knoten der Weltkarte. */
     public void pingNode(int node) {
-        if (status == Status.PLAYING) {
-            send(new Message.PingNode(node));
-        }
+        request(new Message.PingNode(node));
     }
 
     /** Steht die eigene Figur am Portal der Basis? */
@@ -239,10 +345,15 @@ public final class GameClient {
     /** Was die Taste zum Benutzen gerade auslöst. Hilfe für einen Mitspieler geht vor, dann {@code null}. */
     public Tile usable() {
         PlayerState state = prediction.state();
-        boolean helping = others(0).stream().anyMatch(other -> other.state().isDowned()
+        return state.isOut() || isHelping() ? null : Usable.near(map, state.x(), state.y());
+    }
+
+    /** Liegt ein Mitspieler so nah, dass die Taste zum Benutzen ihm aufhilft? */
+    private boolean isHelping() {
+        PlayerState state = prediction.state();
+        return others(0).stream().anyMatch(other -> other.state().isDowned()
                 && HitTest.circles(other.state().x(), other.state().y(), state.x(), state.y(),
                 data.player().recovery().reviveRange()));
-        return state.isOut() || helping ? null : Usable.near(map, state.x(), state.y());
     }
 
     /** Mitspieler, dem die ausgeschiedene eigene Figur zuschaut, sonst {@code null}. */
@@ -368,7 +479,23 @@ public final class GameClient {
 
     private void handle(Message.FromServer message) throws ProtocolException {
         switch (message) {
+            case Message.Challenge challenge -> {
+                if (playerId != 0) {
+                    throw new ProtocolException("Unerwartete Prüfung");
+                }
+                send(identity.answer(challenge));
+            }
             case Message.Welcome welcome -> start(welcome);
+            case Message.BaseStatus now -> {
+                base = now.base();
+                stats = balancing.playerStats(base);
+            }
+            case Message.Purse now -> purse = now;
+            case Message.Loot found -> {
+                loot.add(found);
+                haul = haul.plus(found.resources());
+            }
+            case Message.WorldSaved result -> saved = result.success();
             case Message.EnterArea area -> enter(area);
             case Message.TileChanged changed -> change(changed);
             case Message.Progress now -> update(now);
@@ -421,7 +548,7 @@ public final class GameClient {
             throw new ProtocolException("Unbekannter Knoten: " + area.node());
         }
         Dungeon generated = node == null ? null : DungeonGenerator.generate(worldSeed, node, data.dungeon());
-        TileMap newMap = generated == null ? TestMapGenerator.generate(worldSeed) : generated.map();
+        TileMap newMap = generated == null ? BaseMapGenerator.generate(worldSeed) : generated.map();
         if (newMap.checksum() != area.mapChecksum()) {
             fail(Failure.MAP_MISMATCH);
             return;
@@ -438,6 +565,8 @@ public final class GameClient {
         others.clear();
         enemies.clear();
         hits.clear();
+        loot.clear();
+        haul = Resources.NONE;
         tileChanges.clear();
         pings.clear();
         status = Status.PLAYING;
@@ -520,6 +649,9 @@ public final class GameClient {
             case WRONG_DATA -> Failure.WRONG_DATA;
             case TOO_MANY_MESSAGES -> Failure.TOO_MANY_MESSAGES;
             case LOGIN_TIMEOUT -> Failure.LOGIN_TIMEOUT;
+            case ALREADY_ONLINE -> Failure.ALREADY_ONLINE;
+            case WRONG_IDENTITY -> Failure.WRONG_IDENTITY;
+            case SAVE_BROKEN -> Failure.SAVE_BROKEN;
         };
     }
 }

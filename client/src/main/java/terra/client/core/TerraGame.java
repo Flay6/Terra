@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
@@ -13,6 +14,8 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Matrix4;
 
 import terra.client.net.GameClient;
+import terra.client.net.Identity;
+import terra.client.net.IdentityFile;
 import terra.client.net.Prediction;
 import terra.client.render.BattleView;
 import terra.client.render.CameraView;
@@ -23,6 +26,8 @@ import terra.client.render.MapArt;
 import terra.client.render.PixelScreen;
 import terra.client.render.PixelViewport;
 import terra.client.render.WorldRenderer;
+import terra.client.ui.BaseHud;
+import terra.client.ui.BasePanel;
 import terra.client.ui.DungeonHud;
 import terra.client.ui.GraphicsPanel;
 import terra.client.ui.Hud;
@@ -30,6 +35,13 @@ import terra.client.ui.MainMenu;
 import terra.client.ui.Overlay;
 import terra.client.ui.Texts;
 import terra.client.ui.WorldMapScreen;
+import terra.client.ui.WorldMenu;
+import terra.server.core.GameServer;
+import terra.server.save.SaveException;
+import terra.server.save.UnsavedWorld;
+import terra.server.save.WorldFolder;
+import terra.server.save.Worlds;
+import terra.shared.base.BuildingType;
 import terra.shared.core.FixedTimestep;
 import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
@@ -60,6 +72,13 @@ final class TerraGame extends ApplicationAdapter {
     private FixedTimestep timestep;
     private GameSession session;
     private MainMenu menu;
+    private Worlds worlds;
+    /** Auswahl der Welt oder {@code null}, solange das Hauptmenü offen ist. */
+    private WorldMenu worldMenu;
+    /** Soll die gewählte Welt für Mitspieler offen sein? */
+    private boolean hosting;
+    /** Kennung dieses Spielers, erst beim ersten Spiel geöffnet. */
+    private IdentityFile identityFile;
     private SpriteBatch batch;
     private PixelScreen screen;
     private Overlay overlay;
@@ -77,6 +96,8 @@ final class TerraGame extends ApplicationAdapter {
     private PlayerControls controls;
     private Hud hud;
     private DungeonHud dungeonHud;
+    private BaseHud baseHud;
+    private BasePanel basePanel;
     private MapArt mapArt;
     private WorldMapScreen mapScreen;
     private float helpSeconds;
@@ -101,17 +122,22 @@ final class TerraGame extends ApplicationAdapter {
         graphicsPanel = new GraphicsPanel(graphics, moods.placeNames());
         mapArt = new MapArt();
         mapScreen = new WorldMapScreen(data.worldMap(), mapArt);
+        basePanel = new BasePanel(data.base(), mapArt, texts);
+        worlds = new Worlds(options.home());
         menu = new MainMenu(options.name(), options.address().toString());
-        Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu));
+        openMainMenu();
         switch (options.mode()) {
             case MENU -> {
                 // Das Menü ist schon bereit.
             }
-            case SINGLE -> start(GameSession.single(data, options.name(), options.seed(), options.level()));
-            case HOST -> host(options.name());
-            case JOIN -> start(GameSession.join(data, options.name(), options.address()));
+            case SINGLE -> play(options.name(), options.world(), false);
+            case HOST -> play(options.name(), options.world(), true);
+            case JOIN -> join(options.name(), options.address());
         }
         if (options.benchmark() != null) {
+            if (session == null) {
+                throw new IllegalStateException("Die Messung konnte nicht starten");
+            }
             benchmark = new Benchmark(options.benchmark(), session.client(), data);
         }
     }
@@ -148,6 +174,9 @@ final class TerraGame extends ApplicationAdapter {
     @Override
     public void dispose() {
         stop();
+        if (identityFile != null) {
+            identityFile.close();
+        }
         if (overlay != null) {
             overlay.dispose();
         }
@@ -173,19 +202,121 @@ final class TerraGame extends ApplicationAdapter {
             return;
         }
         switch (menu.selected()) {
-            case SINGLE -> start(GameSession.single(data, menu.name(), options.seed(), options.level()));
-            case HOST -> host(menu.name());
+            case SINGLE -> openWorldMenu(false, 1);
+            case HOST -> openWorldMenu(true, 1);
             case JOIN -> join();
             case NAME, ADDRESS -> throw new IllegalStateException("Felder sind oben schon behandelt");
         }
     }
 
-    private void host(String name) {
+    private void openMainMenu() {
+        worldMenu = null;
+        Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu, Gdx.app::exit, () -> { }));
+    }
+
+    private void openWorldMenu(boolean forHosting, int number) {
+        hosting = forHosting;
+        worldMenu = new WorldMenu(worlds, number);
+        Gdx.input.setInputProcessor(new MenuInput(worldMenu, this::activateWorld, this::leaveWorldMenu,
+                worldMenu::askDelete));
+    }
+
+    private void activateWorld() {
+        if (worldMenu.isConfirming()) {
+            try {
+                worldMenu.delete();
+            } catch (SaveException e) {
+                Gdx.app.error(TITLE, "Löschen nicht möglich", e);
+                worldMenu.showMessage(textOf(e));
+            }
+        } else if (worldMenu.slot().problem() != null) {
+            worldMenu.showMessage(textOf(worldMenu.slot().problem()));
+        } else {
+            play(menu.name(), worldMenu.number(), hosting);
+        }
+    }
+
+    private void leaveWorldMenu() {
+        if (worldMenu.isConfirming()) {
+            worldMenu.cancelDelete();
+        } else {
+            openMainMenu();
+        }
+    }
+
+    private void showMessage(String text) {
+        if (worldMenu == null) {
+            menu.showMessage(text);
+        } else {
+            worldMenu.showMessage(text);
+        }
+    }
+
+    private String textOf(SaveException e) {
+        return textOf(e.problem());
+    }
+
+    private String textOf(SaveException.Problem problem) {
+        return texts.get("save." + problem.name().toLowerCase(Locale.ROOT));
+    }
+
+    /** Startet die Welt auf diesem Platz, bei 0 eine, von der nichts übrig bleibt. */
+    private void play(String name, int number, boolean forHosting) {
         try {
-            start(GameSession.host(data, name, options.seed(), options.level(), options.port()));
+            Identity identity = identity();
+            GameServer game = openWorld(number);
+            start(forHosting ? GameSession.host(data, name, identity, game, options.port())
+                    : GameSession.single(data, name, identity, game));
+        } catch (SaveException e) {
+            Gdx.app.error(TITLE, "Welt nicht spielbar", e);
+            showMessage(textOf(e));
+        } catch (IdentityException e) {
+            reportIdentity(e);
         } catch (IOException e) {
             Gdx.app.error(TITLE, "Hosten nicht möglich", e);
-            menu.showMessage(texts.get("menu.port_in_use", Integer.toString(options.port())));
+            showMessage(texts.get("menu.port_in_use", Integer.toString(options.port())));
+        }
+    }
+
+    private GameServer openWorld(int number) throws SaveException {
+        long seed = options.seed() != null ? options.seed() : ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
+        if (options.benchmark() != null) {
+            return new GameServer(data, Benchmark.world(GameServer.newWorld(seed, data, options.level())),
+                    new UnsavedWorld());
+        }
+        if (number == 0) {
+            return new GameServer(seed, data, options.level());
+        }
+        WorldFolder folder = worlds.open(WorldMenu.idOf(number), GameServer.newWorld(seed, data, options.level()));
+        return new GameServer(data, folder.world(), folder);
+    }
+
+    /** Messungen hinterlassen keine Dateien im Spielordner. */
+    private Identity identity() throws IdentityException {
+        if (options.benchmark() != null) {
+            return Identity.create();
+        }
+        if (identityFile == null) {
+            try {
+                identityFile = IdentityFile.open(options.home());
+            } catch (IOException e) {
+                throw new IdentityException(e);
+            }
+        }
+        return identityFile.identity();
+    }
+
+    private void reportIdentity(IdentityException e) {
+        Gdx.app.error(TITLE, "Kennung nicht verfügbar", e);
+        showMessage(texts.get("menu.identity", options.home()));
+    }
+
+    /** Trennt Fehler der Kennung von denen beim Öffnen des Ports. */
+    private static final class IdentityException extends IOException {
+        private static final long serialVersionUID = 1;
+
+        IdentityException(IOException cause) {
+            super(cause);
         }
     }
 
@@ -197,7 +328,15 @@ final class TerraGame extends ApplicationAdapter {
             menu.showMessage(texts.get("menu.invalid_address"));
             return;
         }
-        start(GameSession.join(data, menu.name(), address));
+        join(menu.name(), address);
+    }
+
+    private void join(String name, ServerAddress address) {
+        try {
+            start(GameSession.join(data, name, identity(), address));
+        } catch (IdentityException e) {
+            reportIdentity(e);
+        }
     }
 
     private void start(GameSession newSession) {
@@ -208,6 +347,7 @@ final class TerraGame extends ApplicationAdapter {
         helpSeconds = HELP_SECONDS;
         view = new BattleView(data);
         dungeonHud = new DungeonHud(data.worldMap());
+        baseHud = new BaseHud(mapArt, texts);
         controls = new PlayerControls(data.weapons().size());
         Gdx.input.setInputProcessor(null);
         Gdx.graphics.setSystemCursor(SystemCursor.Crosshair);
@@ -217,6 +357,7 @@ final class TerraGame extends ApplicationAdapter {
     private void stop() {
         if (session != null) {
             mapScreen.close();
+            basePanel.close();
             session.close();
             session = null;
             Gdx.graphics.setSystemCursor(SystemCursor.Arrow);
@@ -231,7 +372,7 @@ final class TerraGame extends ApplicationAdapter {
         long now = System.nanoTime();
         int due = timestep.advance(now - lastFrame);
         lastFrame = now;
-        if (!mapScreen.isOpen()) {
+        if (!isWindowOpen()) {
             controls.readKeys();
         }
         for (int i = 0; i < due; i++) {
@@ -248,7 +389,13 @@ final class TerraGame extends ApplicationAdapter {
         if (benchmark != null) {
             return benchmark.nextInput();
         }
-        return mapScreen.isOpen() ? controls.idle() : controls.next(client.prediction().state());
+        controls.startWith(client.prediction().state().weapon());
+        return isWindowOpen() ? controls.idle() : controls.next(client.prediction().state());
+    }
+
+    /** Verdeckt gerade die Weltkarte oder ein Gebäude das Spiel? Die Figur steht dann still. */
+    private boolean isWindowOpen() {
+        return mapScreen.isOpen() || basePanel.isOpen();
     }
 
     private void handleKeys() {
@@ -280,20 +427,35 @@ final class TerraGame extends ApplicationAdapter {
             handlePanelKeys();
         } else if (mapScreen.isOpen()) {
             handleMapKeys(session.client());
+        } else if (basePanel.isOpen()) {
+            handleBuildingKeys(session.client());
         } else if (Gdx.input.isKeyJustPressed(Keys.ESCAPE)) {
             stop();
-            Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu));
+            if (worldMenu == null) {
+                openMainMenu();
+            } else {
+                openWorldMenu(hosting, worldMenu.number());
+            }
         } else if (session.client().status() == GameClient.Status.PLAYING) {
-            handleDungeonKeys(session.client());
+            handleWorldKeys(session.client());
         }
     }
 
-    /** Alles im Dungeon selbst läuft über die Eingaben der Figur, hier geht es nur um Aufbruch und Abfrage. */
-    private void handleDungeonKeys(GameClient client) {
+    /** Alles im Kampf läuft über die Eingaben der Figur, hier geht es um Aufbruch, Gebäude und Tränke. */
+    private void handleWorldKeys(GameClient client) {
         handleAnswerKeys(client);
         boolean atPortal = Gdx.input.isKeyJustPressed(Keys.E) && client.isAtPortal();
+        BuildingType building = client.building();
+        int buildingKey = building == BuildingType.PORTAL ? Keys.B : Keys.E;
+        if (Gdx.input.isKeyJustPressed(Keys.F)) {
+            client.drinkPotion();
+        }
         if (atPortal || Gdx.input.isKeyJustPressed(Keys.M)) {
             openMap(client);
+        } else if (building != null && Gdx.input.isKeyJustPressed(buildingKey)) {
+            basePanel.open(client, building);
+            Gdx.input.setInputProcessor(new PanelInput(basePanel));
+            Gdx.graphics.setSystemCursor(SystemCursor.Arrow);
         }
     }
 
@@ -308,8 +470,35 @@ final class TerraGame extends ApplicationAdapter {
     /** Auch nötig, wenn sich die Karte von selbst geschlossen hat. */
     private void leaveMap() {
         mapScreen.close();
+        releaseMouse();
+    }
+
+    private void leaveBuilding() {
+        basePanel.close();
+        releaseMouse();
+    }
+
+    /** Gibt die Maus nach einem Fenster wieder dem Kampf. */
+    private static void releaseMouse() {
         Gdx.input.setInputProcessor(null);
         Gdx.graphics.setSystemCursor(SystemCursor.Crosshair);
+    }
+
+    private void handleBuildingKeys(GameClient client) {
+        handleAnswerKeys(client);
+        if (Gdx.input.isKeyJustPressed(Keys.ESCAPE) || Gdx.input.isKeyJustPressed(Keys.B)) {
+            leaveBuilding();
+            return;
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.UP) || Gdx.input.isKeyJustPressed(Keys.W)) {
+            basePanel.move(-1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.DOWN) || Gdx.input.isKeyJustPressed(Keys.S)) {
+            basePanel.move(1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.E) || Gdx.input.isKeyJustPressed(Keys.ENTER)) {
+            basePanel.activate();
+        }
     }
 
     private void handleMapKeys(GameClient client) {
@@ -394,8 +583,23 @@ final class TerraGame extends ApplicationAdapter {
             view.showChange(changed);
         }
         dungeonHud.update(client, Gdx.graphics.getDeltaTime());
+        for (BuildingType type : baseHud.update(client, Gdx.graphics.getDeltaTime())) {
+            if (client.dungeon() == null) {
+                view.showUpgrade((map.spawnTileX() + type.left() + type.width() / 2f) * GameConstants.TILE_SIZE,
+                        (map.spawnTileY() + type.bottom() + 1) * GameConstants.TILE_SIZE);
+            }
+        }
+        world.show(client.base());
+        boolean buildingWasOpen = basePanel.isOpen();
+        basePanel.update();
+        if (buildingWasOpen && !basePanel.isOpen()) {
+            leaveBuilding();
+        }
         if (benchmark != null) {
             benchmark.showMap(mapScreen);
+        }
+        if (benchmark != null) {
+            benchmark.showBuilding(basePanel);
         }
         boolean mapWasOpen = mapScreen.isOpen();
         mapScreen.update(Gdx.graphics.getDeltaTime());
@@ -445,6 +649,7 @@ final class TerraGame extends ApplicationAdapter {
                 PixelViewport.WIDTH, PixelViewport.HEIGHT));
         batch.begin();
         hud.drawWorld(overlay, batch, view);
+        baseHud.drawWorld(overlay, batch);
         batch.end();
     }
 
@@ -452,7 +657,11 @@ final class TerraGame extends ApplicationAdapter {
         batch.setProjectionMatrix(projection.setToOrtho2D(0, 0, PixelViewport.WIDTH, PixelViewport.HEIGHT));
         batch.begin();
         if (session == null) {
-            menu.draw(overlay, batch, texts);
+            if (worldMenu == null) {
+                menu.draw(overlay, batch, texts);
+            } else {
+                worldMenu.draw(overlay, batch, texts, hosting);
+            }
         } else {
             drawSessionOverlay(session.client());
         }
@@ -474,6 +683,12 @@ final class TerraGame extends ApplicationAdapter {
                 }
                 if (client.map() != null) {
                     hud.draw(overlay, batch, texts, client, view);
+                    baseHud.draw(overlay, batch, client, basePanel.isOpen());
+                    if (basePanel.isOpen()) {
+                        basePanel.draw(overlay, batch);
+                        dungeonHud.drawOverMap(overlay, batch, texts, client);
+                        return;
+                    }
                     dungeonHud.draw(overlay, batch, texts, client);
                 }
                 if (secondsOverTcp > UDP_HINT_SECONDS) {

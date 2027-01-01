@@ -10,13 +10,13 @@ import terra.shared.entity.PlayerAction;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
-import terra.shared.world.TestMapGenerator;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.TileMap;
 
 class ActionBufferTest {
     private static final GameData DATA = GameData.load();
 
-    private final TileMap map = TestMapGenerator.generate(1);
+    private final TileMap map = BaseMapGenerator.generate(1);
     private final PlayerMovement movement = new PlayerMovement(map, DATA);
     private final ActionBuffer buffer = new ActionBuffer();
     private PlayerState state = PlayerState.spawn(map.spawnX(), map.spawnY(), DATA.player());

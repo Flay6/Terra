@@ -1,11 +1,13 @@
 package terra.server.net;
 
 import java.util.TreeMap;
+import java.util.UUID;
 
 import terra.server.entity.ServerPlayer;
 import terra.shared.entity.PlayerState;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
+import terra.shared.net.LoginKey;
 import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.WorldState;
@@ -25,6 +27,9 @@ public final class ClientSession {
     private int visit;
     private int messageBudget = MAX_MESSAGE_BUDGET;
     private ServerPlayer player;
+    private Message.Hello hello;
+    private String nonce;
+    private Message.Purse sentPurse;
     private int requestedNode;
     private int requestEndTick;
     private int nextPingTick;
@@ -40,6 +45,37 @@ public final class ClientSession {
 
     public int connectedTick() {
         return connectedTick;
+    }
+
+    /** Merkt sich die Anmeldung und fordert den Nachweis an, dass sie vom Besitzer der Kennung kommt. */
+    public void challenge(Message.Hello newHello, String newNonce) {
+        hello = newHello;
+        nonce = newNonce;
+        send(new Message.Challenge(newNonce));
+    }
+
+    /** Begonnene Anmeldung oder {@code null}. */
+    public Message.Hello hello() {
+        return hello;
+    }
+
+    public boolean isSignedCorrectly(String signature) {
+        return LoginKey.verify(hello.publicKey(), hello.playerKey(), nonce, signature);
+    }
+
+    public UUID playerKey() {
+        return hello.playerKey();
+    }
+
+    /** Sendet Gold und Tränke, wenn sie sich geändert haben, und meldet das. */
+    public boolean updatePurse() {
+        Message.Purse purse = new Message.Purse(player.gold(), player.potions());
+        if (purse.equals(sentPurse)) {
+            return false;
+        }
+        sentPurse = purse;
+        send(purse);
+        return true;
     }
 
     public ServerPlayer player() {

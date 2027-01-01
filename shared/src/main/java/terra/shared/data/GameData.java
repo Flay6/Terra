@@ -18,7 +18,7 @@ import com.google.gson.JsonParseException;
 /** Alle aus JSON geladenen und geprüften Spielinhalte. */
 public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig> weapons,
                        List<ProjectileConfig> projectiles, List<EnemyConfig> enemies, BalancingConfig balancing,
-                       DungeonConfig dungeon, WorldMapConfig worldMap) {
+                       DungeonConfig dungeon, WorldMapConfig worldMap, BaseConfig base, LootConfig loot) {
     /** Nummern von Waffen, Geschossen und Gegnern müssen im Netzwerkformat in ein Byte passen. */
     private static final int MAX_LIST_SIZE = 127;
 
@@ -37,6 +37,7 @@ public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig
         for (EnemyConfig enemy : enemies) {
             requireProjectile(projectiles, enemy.projectile());
         }
+        worldMap.biomes().forEach(loot::biome);
     }
 
     public static GameData load() {
@@ -48,7 +49,9 @@ public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig
                 open("/data/enemies.json", GameData::readEnemies),
                 open("/data/balancing.json", GameData::readBalancing),
                 open("/data/dungeons.json", GameData::readDungeon),
-                open("/data/worldmap.json", GameData::readWorldMap));
+                open("/data/worldmap.json", GameData::readWorldMap),
+                open("/data/base.json", GameData::readBase),
+                open("/data/loot.json", GameData::readLoot));
     }
 
     /**
@@ -110,6 +113,18 @@ public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig
 
     static WorldMapConfig readWorldMap(Reader reader) {
         WorldMapConfig config = parse(reader, "worldmap.json", WorldMapConfig.class);
+        config.validate();
+        return config;
+    }
+
+    static BaseConfig readBase(Reader reader) {
+        BaseConfig config = parse(reader, "base.json", BaseConfig.class);
+        config.validate();
+        return config;
+    }
+
+    static LootConfig readLoot(Reader reader) {
+        LootConfig config = parse(reader, "loot.json", LootConfig.class);
         config.validate();
         return config;
     }

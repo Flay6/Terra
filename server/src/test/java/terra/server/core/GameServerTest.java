@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
@@ -24,12 +25,12 @@ import terra.shared.net.MemoryConnection;
 import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.ProtocolException;
-import terra.shared.world.TestMapGenerator;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.WorldMap;
 import terra.shared.world.TileMap;
 
 class GameServerTest {
-    private static final GameData DATA = GameData.load();
+    static final GameData DATA = GameData.load();
 
     private final GameServer server = new GameServer(42, DATA);
 
@@ -42,13 +43,14 @@ class GameServerTest {
         assertEquals(new WorldMap(42, DATA.worldMap()).checksum(), welcome.worldMapChecksum());
         Message.EnterArea area = area(messages);
         assertEquals(0, area.node());
-        assertEquals(TestMapGenerator.generate(42).checksum(), area.mapChecksum());
+        assertEquals(BaseMapGenerator.generate(42).checksum(), area.mapChecksum());
     }
 
     @Test
     void rejectsWrongVersionWithReason() throws ProtocolException {
         Connection client = connect();
-        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION + 1, 0, "x"));
+        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION + 1, 0, "x", UUID.randomUUID(),
+                hello("x").publicKey()));
         server.tick();
         assertDisconnected(client, DisconnectReason.WRONG_VERSION);
     }
@@ -147,7 +149,8 @@ class GameServerTest {
     @Test
     void differentGameDataIsRejected() throws ProtocolException {
         Connection client = connect();
-        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION, DATA.checksum() + 1, "Anna"));
+        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION, DATA.checksum() + 1, "Anna",
+                UUID.randomUUID(), hello("x").publicKey()));
         server.tick();
         assertDisconnected(client, DisconnectReason.WRONG_DATA);
     }
@@ -170,14 +173,13 @@ class GameServerTest {
     @Test
     void playersStartOnDifferentFreeSpots() throws ProtocolException {
         for (int seed = 0; seed < 50; seed++) {
-            TileMap map = TestMapGenerator.generate(seed);
+            TileMap map = BaseMapGenerator.generate(seed);
             GameServer other = new GameServer(seed, DATA);
             Set<PlayerState> spots = new HashSet<>();
             for (int i = 0; i < MessageCodec.MAX_PLAYERS; i++) {
                 MemoryConnection.Pair pair = MemoryConnection.createPair();
                 other.accept(pair.server());
-                send(pair.client(), hello("Anna"));
-                other.tick();
+                logIn(other, pair.client(), "Anna", TestIdentity.create());
                 PlayerState state = area(receive(pair.client())).state();
                 assertTrue(spots.add(state));
                 assertFalse(map.isSolid((int) state.x() / 16, (int) state.y() / 16));
@@ -222,8 +224,32 @@ class GameServerTest {
     @Test
     void shutdownTellsClients() throws ProtocolException {
         Connection client = join();
-        server.disconnectAll(DisconnectReason.SERVER_CLOSED);
+        server.stop(DisconnectReason.SERVER_CLOSED);
         assertDisconnected(client, DisconnectReason.SERVER_CLOSED);
+    }
+
+    @Test
+    void rejectsLoginWithoutTheRightKey() throws ProtocolException {
+        TestIdentity anna = TestIdentity.create();
+        join("Anna", anna);
+        assertDisconnected(join("Anna", anna), DisconnectReason.ALREADY_ONLINE);
+
+        // Ein fremder Schlüssel zu einer bekannten Kennung, mit in sich gültiger Unterschrift.
+        TestIdentity thief = new TestIdentity(anna.id(), TestIdentity.create().keys());
+        assertDisconnected(join("Anna", thief), DisconnectReason.WRONG_IDENTITY);
+
+        Connection forged = connect();
+        send(forged, anna.hello(DATA, "Anna"));
+        server.tick();
+        Message.Challenge challenge = assertInstanceOf(Message.Challenge.class, receive(forged).getLast());
+        send(forged, thief.answer(challenge));
+        server.tick();
+        assertDisconnected(forged, DisconnectReason.WRONG_IDENTITY);
+
+        Connection early = connect();
+        send(early, anna.answer(challenge));
+        server.tick();
+        assertDisconnected(early, DisconnectReason.INVALID_MESSAGE);
     }
 
     private Connection connect() {
@@ -237,14 +263,29 @@ class GameServerTest {
     }
 
     private Connection join(String name) {
+        return join(name, TestIdentity.create());
+    }
+
+    private Connection join(String name, TestIdentity identity) {
         Connection client = connect();
-        send(client, hello(name));
-        server.tick();
+        logIn(server, client, name, identity);
         return client;
     }
 
+    private static void logIn(GameServer server, Connection client, String name, TestIdentity identity) {
+        send(client, identity.hello(DATA, name));
+        server.tick();
+        try {
+            Message.Challenge challenge = assertInstanceOf(Message.Challenge.class, receive(client).getLast());
+            send(client, identity.answer(challenge));
+        } catch (ProtocolException e) {
+            throw new AssertionError(e);
+        }
+        server.tick();
+    }
+
     private static Message.Hello hello(String name) {
-        return new Message.Hello(MessageCodec.PROTOCOL_VERSION, DATA.checksum(), name);
+        return TestIdentity.create().hello(DATA, name);
     }
 
     private static Message.Inputs inputs(int sequence, int buttons) {
