@@ -25,8 +25,9 @@ public final class ClientSession {
     private int visit;
     private int messageBudget = MAX_MESSAGE_BUDGET;
     private ServerPlayer player;
-    private int requestedLevel;
+    private int requestedNode;
     private int requestEndTick;
+    private int nextPingTick;
 
     public ClientSession(Connection connection, int connectedTick) {
         this.connection = connection;
@@ -55,28 +56,37 @@ public final class ClientSession {
     }
 
     /** Bringt den Spieler an einen anderen Ort. Alles vom bisherigen Ort ist damit hinfällig. */
-    public void enter(int level, int mapChecksum, PlayerState state) {
+    public void enter(int node, int mapChecksum, PlayerState state) {
         visit++;
         forgetRequest();
         confirmedSnapshot = 0;
         sentSnapshots.clear();
         player.enter(state);
-        send(new Message.EnterArea(visit, level, mapChecksum, state));
+        send(new Message.EnterArea(visit, node, mapChecksum, state));
     }
 
-    /** Merkt sich den Wunsch, in einen Dungeon aufzubrechen. */
-    public void request(int level, int endTick) {
-        requestedLevel = level;
+    /** Merkt sich den Wunsch, zu einem Knoten der Weltkarte aufzubrechen. */
+    public void request(int node, int endTick) {
+        requestedNode = node;
         requestEndTick = endTick;
     }
 
-    /** Gewünschtes Level oder 0. */
-    public int requestedLevel(int tick) {
-        return tick <= requestEndTick ? requestedLevel : 0;
+    /** Gewünschter Knoten oder 0. */
+    public int requestedNode(int tick) {
+        return tick <= requestEndTick ? requestedNode : 0;
     }
 
     public void forgetRequest() {
-        requestedLevel = 0;
+        requestedNode = 0;
+    }
+
+    /** Liefert {@code false}, wenn der Spieler zu schnell nacheinander auf die Karte zeigt. */
+    public boolean mayPing(int tick, int pauseTicks) {
+        if (tick < nextPingTick) {
+            return false;
+        }
+        nextPingTick = tick + pauseTicks;
+        return true;
     }
 
     public void refillMessageBudget() {

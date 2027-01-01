@@ -20,6 +20,7 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 
 import terra.shared.data.DataException;
+import terra.shared.data.GameData;
 
 class AssetFilesTest {
     @Test
@@ -48,6 +49,7 @@ class AssetFilesTest {
             assertNotNull(texts.getProperty("place." + place), place);
         }
         assertEquals(6, moods.placeNames().size());
+        assertTrue(moods.placeNames().containsAll(GameData.load().worldMap().biomes()));
     }
 
     @Test

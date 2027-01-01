@@ -16,6 +16,6 @@ final class TestData {
         return new GameData(data.player(), data.world(), data.weapons(), data.projectiles(), data.enemies(),
                 new BalancingConfig(old.healthGrowth(), old.healthPower(), old.damageGrowth(), old.damagePower(),
                         old.growthEndLevel(), old.damageVariance(), old.coopHealth(), old.coopEnemies(), 0,
-                        old.campSize(), old.campRespawnSeconds()), data.dungeon());
+                        old.campSize(), old.campRespawnSeconds()), data.dungeon(), data.worldMap());
     }
 }

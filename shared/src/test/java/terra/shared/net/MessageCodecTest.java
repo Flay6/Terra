@@ -24,17 +24,22 @@ import terra.shared.entity.PlayerAction;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
 import terra.shared.entity.ProjectileState;
+import terra.shared.world.MapNode;
 import terra.shared.world.TileType;
+import terra.shared.world.WorldMap;
 
 class MessageCodecTest {
+    private static final int NODE = MapNode.idOf(1, 0);
+    private static final int LAST_NODE = MapNode.idOf(WorldMap.MAX_LEVEL, MapNode.LANES - 1);
     private static final PlayerState STATE = new PlayerState(12.5f, -3.25f, Direction.LEFT, true,
             PlayerAction.SPECIAL, 17, 4095, 2, 88.5f, 12.25f, 60, 0);
     private static final EnemyState ENEMY = new EnemyState(1, 1500.125f, 0, 2048, EnemyAction.WINDUP, 123_456, 100);
     private static final ProjectileState SHOT = new ProjectileState(3, 8.5f, 1023.875f, 1, 99, 3, 4711);
     private static final List<Message.FromClient> FROM_CLIENT =
             List.of(new Message.Hello(MessageCodec.PROTOCOL_VERSION, -9, "Jörg 2"),
-                    new Message.StartDungeon(1),
-                    new Message.StartDungeon(MessageCodec.MAX_LEVEL),
+                    new Message.StartDungeon(NODE),
+                    new Message.StartDungeon(LAST_NODE),
+                    new Message.PingNode(LAST_NODE),
                     new Message.Answer(true),
                     new Message.Answer(false),
                     new Message.Inputs(0, 0, List.of(new Message.Input(1, PlayerInput.keys(InputButtons.ALL)))),
@@ -42,14 +47,18 @@ class MessageCodecTest {
                             .mapToObj(i -> new Message.Input(1000 + i,
                                     new PlayerInput(i % 256, i * 69, i % 3, 5000 + i))).toList()));
     private static final List<Message.FromServer> FROM_SERVER = List.of(
-            new Message.Welcome(3, Long.MIN_VALUE),
+            new Message.Welcome(3, Long.MIN_VALUE, -7),
             new Message.EnterArea(1, 0, -5, STATE),
             new Message.EnterArea(8, 10_000, 5, STATE),
             new Message.TileChanged(0, 300, TileType.PORTAL),
             new Message.Progress(7, 0),
+            new Message.Progress(WorldMap.MAX_LEVEL, LAST_NODE),
+            new Message.NodesCompleted(List.of(NODE)),
+            new Message.NodesCompleted(Collections.nCopies(MessageCodec.MAX_COMPLETED_NODES, LAST_NODE)),
+            new Message.NodePinged(2, NODE),
             Message.ReadyCheck.NONE,
-            new Message.ReadyCheck(4, 2, 99_999, 0b1010),
-            new Message.DungeonEnded(DungeonResult.ABANDONED, 3, 75, 12, 1, 2),
+            new Message.ReadyCheck(MapNode.idOf(4, 6), 2, 99_999, 0b1010),
+            new Message.DungeonEnded(DungeonResult.ABANDONED, MapNode.idOf(3, 2), 75, 12, 1, 2),
             new Message.PlayerJoined(5, 3, "Spieler-2"),
             new Message.PlayerLeft(5),
             new Message.Snapshot(1, 9, 0, 8, Delta.none(), Delta.none(), Delta.none()),
@@ -173,19 +182,28 @@ class MessageCodecTest {
         rejectFromServer(MessageCodec.encode(new Message.PlayerJoined(1, 4, "Anna")));
         rejectFromServer(new byte[] {66, 100});
         rejectFromServer(MessageCodec.encode(new Message.EnterArea(-1, 0, 0, STATE)));
-        rejectFromServer(MessageCodec.encode(new Message.EnterArea(1, -1, 0, STATE)));
+        rejectFromServer(MessageCodec.encode(new Message.EnterArea(1, 7, 0, STATE)));
         rejectFromServer(MessageCodec.encode(new Message.TileChanged(-1, 0, TileType.PATH)));
         rejectFromServer(new byte[] {71, 0, 1, 0, 1, 100});
         rejectFromServer(MessageCodec.encode(new Message.Progress(0, 0)));
-        rejectFromServer(MessageCodec.encode(new Message.ReadyCheck(1, 1, 50, 16)));
-        rejectFromServer(MessageCodec.encode(new Message.DungeonEnded(DungeonResult.COMPLETED, 1, -1, 0, 0, 0)));
+        rejectFromServer(MessageCodec.encode(new Message.Progress(1, 7)));
+        rejectFromServer(MessageCodec.encode(new Message.NodesCompleted(List.of())));
+        rejectFromServer(MessageCodec.encode(new Message.NodesCompleted(List.of(NODE, 0))));
+        rejectFromServer(MessageCodec.encode(new Message.NodesCompleted(
+                Collections.nCopies(MessageCodec.MAX_COMPLETED_NODES + 1, NODE))));
+        rejectFromServer(MessageCodec.encode(new Message.NodePinged(1, 0)));
+        rejectFromServer(MessageCodec.encode(new Message.ReadyCheck(NODE, 1, 50, 16)));
+        rejectFromServer(MessageCodec.encode(new Message.DungeonEnded(DungeonResult.COMPLETED, NODE, -1, 0, 0, 0)));
     }
 
     @Test
     void rejectsInvalidDungeonRequests() {
-        rejectFromClient(MessageCodec.encode(new Message.StartDungeon(0)));
-        rejectFromClient(MessageCodec.encode(new Message.StartDungeon(-5)));
-        rejectFromClient(MessageCodec.encode(new Message.StartDungeon(MessageCodec.MAX_LEVEL + 1)));
+        // Basis, Spur außerhalb der Karte, negative Nummer und zu hohes Level.
+        for (int node : new int[] {0, 3, MapNode.idOf(5, 7), -5, Integer.MIN_VALUE,
+            MapNode.idOf(WorldMap.MAX_LEVEL + 1, 0), Integer.MAX_VALUE}) {
+            rejectFromClient(MessageCodec.encode(new Message.StartDungeon(node)));
+            rejectFromClient(MessageCodec.encode(new Message.PingNode(node)));
+        }
         rejectFromClient(new byte[] {4, 2});
         assertThrows(IllegalArgumentException.class, () -> MessageCodec.parseLevel("0"));
         assertThrows(IllegalArgumentException.class, () -> MessageCodec.parseLevel("x"));
@@ -196,7 +214,7 @@ class MessageCodecTest {
     @Test
     void randomBytesNeverCrash() {
         SplitMix64 random = new SplitMix64(99);
-        byte[] types = {1, 2, 3, 4, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74};
+        byte[] types = {1, 2, 3, 4, 5, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76};
         int rejected = 0;
         for (int i = 0; i < 50_000; i++) {
             ByteBuffer buffer = ByteBuffer.allocate(48);

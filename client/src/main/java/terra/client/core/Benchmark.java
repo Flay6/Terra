@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -16,6 +17,7 @@ import com.badlogic.gdx.graphics.PixmapIO;
 import terra.client.net.GameClient;
 import terra.client.render.PixelViewport;
 import terra.client.render.Quality;
+import terra.client.ui.WorldMapScreen;
 import terra.shared.data.GameData;
 import terra.shared.dungeon.Room;
 import terra.shared.dungeon.RoomType;
@@ -33,24 +35,36 @@ final class Benchmark {
      * @param place {@code null} für die Tageszeit
      * @param fight Gegner suchen und kämpfen statt hin und her zu laufen
      * @param room  im Dungeon warten, bis die Figur in einem solchen Raum ist, {@code null} außerhalb
+     * @param map   Ausschnitt der Weltkarte oder {@code null}
      */
-    record Step(String name, Quality quality, double hour, String place, boolean fight, RoomType room) {
+    record Step(String name, Quality quality, double hour, String place, boolean fight, RoomType room, MapPart map) {
         private Step(String name, Quality quality, double hour, String place) {
-            this(name, quality, hour, place, false, null);
+            this(name, quality, hour, place, false, null, null);
         }
 
         private Step(String name, Quality quality, double hour, String place, boolean fight) {
-            this(name, quality, hour, place, fight, null);
+            this(name, quality, hour, place, fight, null, null);
         }
 
         private Step(String name, RoomType room) {
-            this(name, Quality.HIGH, 12, null, false, room);
+            this(name, Quality.HIGH, 12, null, false, room, null);
+        }
+
+        private Step(String name, int level, int zoomSteps) {
+            this(name, Quality.HIGH, 12, null, false, null, new MapPart(level, zoomSteps));
         }
 
         /** Spielt die Figur hier selbstständig, statt nur hin und her zu laufen? */
         boolean isPlayed() {
             return fight || room != null;
         }
+
+        boolean hasOverlay() {
+            return isPlayed() || map != null;
+        }
+    }
+
+    record MapPart(int level, int zoomSteps) {
     }
 
     private static final float WARM_UP_SECONDS = 0.5f;
@@ -65,6 +79,12 @@ final class Benchmark {
             new Step("niedrig-morgen", Quality.LOW, 8.5, null),
             new Step("hoch-walddungeon", Quality.HIGH, 12, "forest"),
             new Step("hoch-vulkan", Quality.HIGH, 12, "volcano"),
+            new Step("karte-anfang", 1, 0),
+            new Step("karte-nah", 17, 1),
+            new Step("karte-weit", 30, -2),
+            new Step("karte-wueste-eis", 60, -1),
+            new Step("karte-vulkan-schatten", 100, 0),
+            new Step("karte-fern", 99_997, 0),
             new Step("kampf-morgen", Quality.HIGH, 8.5, null, true),
             new Step("kampf-mittag", Quality.HIGH, 13, null, true),
             new Step("kampf-nacht", Quality.HIGH, 23, null, true),
@@ -76,7 +96,8 @@ final class Benchmark {
             new Step("dungeon-falle", RoomType.TRAP),
             new Step("dungeon-raetsel", RoomType.PUZZLE),
             new Step("dungeon-schatz", RoomType.TREASURE),
-            new Step("dungeon-ziel", RoomType.GOAL));
+            new Step("dungeon-ziel", RoomType.GOAL),
+            new Step("karte-geschafft", 2, 1));
     /** Länger wird vor einer Kampfszene nicht nach Gegnern gesucht. */
     private static final float MAX_SEARCH_SECONDS = 20;
     private static final float MAX_ROOM_SEARCH_SECONDS = 90;
@@ -94,13 +115,14 @@ final class Benchmark {
     private float totalTime;
     private float searchTime;
     private boolean searchDone;
+    private MapPart shownMap;
 
     Benchmark(Path folder, GameClient client, GameData data) {
         this.folder = folder;
         this.client = client;
         this.fighter = new DemoPlayer(client, data, 3);
         this.explorer = new DemoPlayer(client, data, 3, 1);
-        report.add(String.format(Locale.ROOT, "%-18s %8s %12s %12s %8s", "Szene", "FPS", "Mittel ms", "99% ms", "Sprites"));
+        report.add(String.format(Locale.ROOT, "%-22s %8s %12s %12s %8s", "Szene", "FPS", "Mittel ms", "99% ms", "Sprites"));
     }
 
     Step step() {
@@ -109,13 +131,27 @@ final class Benchmark {
 
     /** Eingabe der Figur für den nächsten Tick. */
     PlayerInput nextInput() {
-        if (step().room() != null) {
+        if (step().room() != null || client.dungeon() != null) {
             return explorer.next();
         }
         if (step().fight()) {
             return fighter.next();
         }
         return PlayerInput.keys((int) (totalTime / TURN_SECONDS) % 2 == 0 ? InputButtons.RIGHT : InputButtons.LEFT);
+    }
+
+    /** Öffnet oder schließt die Weltkarte passend zur Szene. */
+    void showMap(WorldMapScreen screen) {
+        MapPart wanted = client.dungeon() == null ? step().map() : null;
+        if (Objects.equals(wanted, shownMap)) {
+            return;
+        }
+        shownMap = wanted;
+        screen.close();
+        if (wanted != null) {
+            screen.open(client);
+            screen.show(wanted.level(), wanted.zoomSteps());
+        }
     }
 
     private boolean isInWantedRoom() {
@@ -145,6 +181,11 @@ final class Benchmark {
         if (step().fight() && !searchDone) {
             searchTime += delta;
             searchDone = isFighting() || searchTime > MAX_SEARCH_SECONDS;
+            stepTime = 0;
+            return false;
+        }
+        if (client.dungeon() != null && searchTime < MAX_ROOM_SEARCH_SECONDS) {
+            searchTime += delta;
             stepTime = 0;
             return false;
         }
@@ -203,7 +244,7 @@ final class Benchmark {
             sum += value;
         }
         double mean = sum / sorted.length;
-        report.add(String.format(Locale.ROOT, "%-18s %8.0f %12.2f %12.2f %8d", step().name(), 1000 / mean, mean,
+        report.add(String.format(Locale.ROOT, "%-22s %8.0f %12.2f %12.2f %8d", step().name(), 1000 / mean, mean,
                 sorted[(int) (sorted.length * 0.99)], sprites));
         Files.createDirectories(folder);
         Files.write(folder.resolve("messung.txt"), report);

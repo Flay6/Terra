@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import terra.shared.data.DungeonConfig;
 import terra.shared.data.GameData;
+import terra.shared.world.NodeType;
 import terra.shared.world.Pathfinder;
 import terra.shared.world.Pathfinder.Tile;
 import terra.shared.world.Reachability;
@@ -30,20 +31,20 @@ class DungeonGeneratorTest {
     @Test
     void sameSeedGivesSameDungeon() {
         for (long seed = 0; seed < 20; seed++) {
-            Dungeon first = DungeonGenerator.generate(seed, 3, 3, CONFIG);
-            Dungeon second = DungeonGenerator.generate(seed, 3, 3, CONFIG);
+            Dungeon first = DungeonGenerator.generate(seed, 3, 3, NodeType.NORMAL, CONFIG);
+            Dungeon second = DungeonGenerator.generate(seed, 3, 3, NodeType.NORMAL, CONFIG);
             assertEquals(first.map().checksum(), second.map().checksum());
             assertEquals(first.rooms(), second.rooms());
-            assertNotEquals(first.map().checksum(), DungeonGenerator.generate(seed, 4, 3, CONFIG).map().checksum());
-            assertNotEquals(first.map().checksum(), DungeonGenerator.generate(seed + 1, 3, 3, CONFIG).map().checksum());
+            assertNotEquals(first.map().checksum(), DungeonGenerator.generate(seed, 4, 3, NodeType.NORMAL, CONFIG).map().checksum());
+            assertNotEquals(first.map().checksum(), DungeonGenerator.generate(seed + 1, 3, 3, NodeType.NORMAL, CONFIG).map().checksum());
         }
     }
 
     /** Schlägt fehl, wenn sich der Generator ändert. Dann muss auch die Protokollversion steigen. */
     @Test
     void dungeonForKnownSeedNeverChanges() {
-        assertEquals(400218553, DungeonGenerator.generate(42, 1, 1, CONFIG).map().checksum());
-        assertEquals(1840051689, DungeonGenerator.generate(42, 50, 50, CONFIG).map().checksum());
+        assertEquals(400218553, DungeonGenerator.generate(42, 1, 1, NodeType.NORMAL, CONFIG).map().checksum());
+        assertEquals(1840051689, DungeonGenerator.generate(42, 50, 50, NodeType.NORMAL, CONFIG).map().checksum());
     }
 
     /** Sind alle Tore offen, gibt es einen Weg vom Start zu jedem freien Tile und zum Ausgang. */
@@ -128,24 +129,24 @@ class DungeonGeneratorTest {
     void sizeGrowsUpToFixedLimit() {
         int previous = 0;
         for (int level : LEVELS) {
-            Dungeon dungeon = DungeonGenerator.generate(1, level, level, CONFIG);
+            Dungeon dungeon = DungeonGenerator.generate(1, level, level, NodeType.NORMAL, CONFIG);
             assertEquals(CONFIG.rooms(level), dungeon.rooms().size());
             assertTrue(dungeon.rooms().size() >= previous && dungeon.rooms().size() <= CONFIG.maxRooms());
             previous = dungeon.rooms().size();
         }
         assertEquals(CONFIG.maxRooms(), previous);
-        assertTrue(DungeonGenerator.generate(1, 1, 1, CONFIG).rooms().size() < previous);
+        assertTrue(DungeonGenerator.generate(1, 1, 1, NodeType.NORMAL, CONFIG).rooms().size() < previous);
     }
 
     @Test
     void rejectsInvalidLevel() {
-        assertThrows(IllegalArgumentException.class, () -> DungeonGenerator.generate(1, 0, 0, CONFIG));
+        assertThrows(IllegalArgumentException.class, () -> DungeonGenerator.generate(1, 0, 0, NodeType.NORMAL, CONFIG));
     }
 
     private static void forEachDungeon(Consumer<Dungeon> check) {
         for (int level : LEVELS) {
             for (long seed = 0; seed < SEEDS; seed++) {
-                check.accept(DungeonGenerator.generate(seed, level, level, CONFIG));
+                check.accept(DungeonGenerator.generate(seed, level, level, NodeType.NORMAL, CONFIG));
             }
         }
     }

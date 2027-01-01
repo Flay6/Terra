@@ -450,6 +450,6 @@ class BattleTest {
         return new GameData(FULL.player(), FULL.world(), FULL.weapons(), FULL.projectiles(), FULL.enemies(),
                 new BalancingConfig(old.healthGrowth(), old.healthPower(), old.damageGrowth(), old.damagePower(),
                         old.growthEndLevel(), old.damageVariance(), old.coopHealth(), old.coopEnemies(), 0,
-                        old.campSize(), old.campRespawnSeconds()), FULL.dungeon());
+                        old.campSize(), old.campRespawnSeconds()), FULL.dungeon(), FULL.worldMap());
     }
 }

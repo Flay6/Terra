@@ -10,17 +10,20 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import terra.client.net.GameClient;
 import terra.client.render.PixelViewport;
 import terra.shared.core.GameConstants;
+import terra.shared.data.WorldMapConfig;
 import terra.shared.dungeon.Dungeon;
 import terra.shared.dungeon.Room;
 import terra.shared.dungeon.RoomType;
 import terra.shared.dungeon.RunePuzzle;
 import terra.shared.entity.PlayerState;
+import terra.shared.net.DungeonResult;
 import terra.shared.net.Message;
+import terra.shared.world.MapNode;
 import terra.shared.world.Pathfinder.Tile;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
 
-/** Anzeigen rund um den Dungeon: Level am Portal, Bereit-Abfrage, Aufgabe im Raum und Auswertung. */
+/** Anzeigen rund um den Dungeon: Hinweis am Portal, Bereit-Abfrage, Zeichen von Mitspielern, Aufgabe im Raum und Auswertung. */
 public final class DungeonHud {
     private static final int TITLE_TOP = PixelViewport.HEIGHT - 24;
     private static final int LINE = 17;
@@ -29,28 +32,12 @@ public final class DungeonHud {
     private static final int PANEL_TOP = 316;
     private static final float RESULT_SECONDS = 9;
 
-    private final String biome;
-    private int level;
-    private int seenUnlocked;
+    private final WorldMapConfig config;
     private Message.DungeonEnded result;
     private float resultSeconds;
 
-    public DungeonHud(String biome) {
-        this.biome = biome;
-    }
-
-    /** Gewähltes Level am Portal. Ein neu freigeschaltetes wird von selbst gewählt. */
-    public int level(GameClient client) {
-        int unlocked = client.progress().unlockedLevel();
-        if (unlocked != seenUnlocked) {
-            seenUnlocked = unlocked;
-            level = unlocked;
-        }
-        return level;
-    }
-
-    public void changeLevel(GameClient client, int step) {
-        level = Math.clamp((long) level(client) + step, 1, client.progress().unlockedLevel());
+    public DungeonHud(WorldMapConfig config) {
+        this.config = config;
     }
 
     public void update(GameClient client, float delta) {
@@ -66,23 +53,26 @@ public final class DungeonHud {
 
     public void draw(Overlay overlay, Batch batch, Texts texts, GameClient client) {
         if (client.dungeon() != null) {
-            overlay.drawLine(batch, texts.get("dungeon.title", texts.get("biome." + biome),
-                    Integer.toString(client.dungeon().level())), TITLE_TOP, Color.GOLD);
+            overlay.drawLine(batch, name(texts, client, client.progress().activeNode()), TITLE_TOP, Color.GOLD);
             String task = task(client);
             if (task != null) {
                 overlay.drawLine(batch, texts.get("dungeon.task." + task), TITLE_TOP - LINE, Color.WHITE);
             }
-        } else if (client.progress().activeLevel() > 0) {
-            overlay.drawLine(batch, texts.get("dungeon.waiting", Integer.toString(client.progress().activeLevel())),
+        } else if (client.progress().activeNode() != MapNode.BASE) {
+            overlay.drawLine(batch, texts.get("dungeon.waiting", name(texts, client, client.progress().activeNode())),
                     TITLE_TOP, Color.GOLD);
         }
         if (client.readyCheck().isRunning()) {
             drawReadyCheck(overlay, batch, texts, client);
         } else if (resultSeconds > 0) {
-            drawResult(overlay, batch, texts);
+            drawResult(overlay, batch, texts, client);
         } else {
             drawHint(overlay, batch, texts, client);
         }
+    }
+
+    private String name(Texts texts, GameClient client, int node) {
+        return NodeTexts.name(texts, config, client.worldMap().node(node));
     }
 
     private static String task(GameClient client) {
@@ -128,6 +118,14 @@ public final class DungeonHud {
     }
 
     private void drawHint(Overlay overlay, Batch batch, Texts texts, GameClient client) {
+        int top = HINT_TOP + LINE;
+        for (GameClient.MapPing ping : client.pings()) {
+            if (!ping.player().equals(client.self())) {
+                overlay.drawLine(batch, texts.get("map.pinged", ping.player().name(), name(texts, client, ping.node())),
+                        top, WorldMapScreen.colorOf(ping.player().slot()));
+                top += LINE;
+            }
+        }
         Tile tile = client.usable();
         if (tile == null) {
             return;
@@ -145,19 +143,22 @@ public final class DungeonHud {
         if (client.dungeon() != null) {
             return texts.get(client.dungeon().goal().objects().contains(tile) ? "use.exit" : "use.abandon");
         }
-        if (client.progress().activeLevel() > 0) {
-            return texts.get("use.portal_busy");
-        }
-        return texts.get(client.progress().unlockedLevel() > 1 ? "use.portal_choice" : "use.portal",
-                Integer.toString(level(client)));
+        return texts.get(client.progress().activeNode() == MapNode.BASE ? "use.portal" : "use.portal_busy");
     }
 
-    private static void drawReadyCheck(Overlay overlay, Batch batch, Texts texts, GameClient client) {
+    /** Über der Weltkarte steht nur die Bereit-Abfrage. */
+    public void drawOverMap(Overlay overlay, Batch batch, Texts texts, GameClient client) {
+        if (client.readyCheck().isRunning()) {
+            drawReadyCheck(overlay, batch, texts, client);
+        }
+    }
+
+    private void drawReadyCheck(Overlay overlay, Batch batch, Texts texts, GameClient client) {
         Message.ReadyCheck check = client.readyCheck();
         List<String> lines = new ArrayList<>();
-        lines.add(check.level() > 0 ? texts.get("ready.start", Integer.toString(check.level()))
-                : texts.get("ready.leave"));
-        boolean concerned = check.level() > 0 == (client.dungeon() == null);
+        boolean leaving = check.node() == MapNode.BASE;
+        lines.add(leaving ? texts.get("ready.leave") : texts.get("ready.start", name(texts, client, check.node())));
+        boolean concerned = leaving == (client.dungeon() != null);
         if (concerned) {
             addName(lines, texts, check, client.self(), client.prediction().state());
             client.others(0).forEach(other -> addName(lines, texts, check, other.info(), other.state()));
@@ -174,14 +175,17 @@ public final class DungeonHud {
         lines.add(texts.get(key, player.name()));
     }
 
-    private void drawResult(Overlay overlay, Batch batch, Texts texts) {
+    private void drawResult(Overlay overlay, Batch batch, Texts texts, GameClient client) {
         List<String> lines = new ArrayList<>();
-        lines.add(texts.get("result." + result.result().name().toLowerCase(Locale.ROOT),
-                Integer.toString(result.level())));
+        lines.add(texts.get("result." + result.result().name().toLowerCase(Locale.ROOT)));
+        lines.add(name(texts, client, result.node()));
         lines.add(texts.get("result.time", String.format(Locale.ROOT, "%d:%02d", result.seconds() / 60,
                 result.seconds() % 60)));
         lines.add(texts.get("result.kills", result.kills()));
         lines.add(texts.get("result.chests", result.chests(), result.allChests()));
+        if (result.result() == DungeonResult.COMPLETED) {
+            lines.add(texts.get("result.unlocked"));
+        }
         drawPanel(overlay, batch, lines);
     }
 

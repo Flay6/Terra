@@ -10,6 +10,7 @@ import terra.shared.dungeon.Dungeon;
 import terra.shared.dungeon.DungeonGenerator;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
+import terra.shared.world.MapNode;
 import terra.shared.world.TestMapGenerator;
 import terra.shared.world.TileMap;
 
@@ -18,7 +19,7 @@ final class Area {
     /** Versatz der Startpunkte je Platz in Pixeln, damit niemand im anderen steht. */
     private static final int[][] SPAWN_OFFSETS = {{0, 0}, {24, 0}, {-24, 0}, {0, -24}};
 
-    private final int level;
+    private final int node;
     private final TileMap map;
     private final int startChecksum;
     private final PlayerMovement movement;
@@ -26,8 +27,8 @@ final class Area {
     /** {@code null} in der Basis. */
     private final DungeonRun run;
 
-    private Area(int level, TileMap map, int startChecksum, PlayerMovement movement, Battle battle, DungeonRun run) {
-        this.level = level;
+    private Area(int node, TileMap map, int startChecksum, PlayerMovement movement, Battle battle, DungeonRun run) {
+        this.node = node;
         this.map = map;
         this.startChecksum = startChecksum;
         this.movement = movement;
@@ -38,24 +39,23 @@ final class Area {
     static Area base(long worldSeed, GameData data) {
         TileMap map = TestMapGenerator.generate(worldSeed);
         PlayerMovement movement = new PlayerMovement(map, data);
-        return new Area(0, map, map.checksum(), movement, new Battle(map, data, movement, worldSeed), null);
+        return new Area(MapNode.BASE, map, map.checksum(), movement, new Battle(map, data, movement, worldSeed), null);
     }
 
-    /** Bis zur Weltkarte ist die Nummer des Knotens einfach das Level. */
-    static Area dungeon(long worldSeed, int level, GameData data, int players, int tick) {
-        Dungeon dungeon = DungeonGenerator.generate(worldSeed, level, level, data.dungeon());
+    static Area dungeon(long worldSeed, MapNode node, GameData data, int players, int tick) {
+        Dungeon dungeon = DungeonGenerator.generate(worldSeed, node, data.dungeon());
         int checksum = dungeon.map().checksum();
         PlayerMovement movement = new PlayerMovement(dungeon.map(), data);
-        long seed = DungeonGenerator.seedOf(worldSeed, level);
-        Battle battle = Battle.inDungeon(dungeon.map(), data, movement, seed, level);
+        long seed = DungeonGenerator.seedOf(worldSeed, node.id());
+        Battle battle = Battle.inDungeon(dungeon.map(), data, movement, seed, node.level());
         battle.begin(tick, List.of());
-        return new Area(level, dungeon.map(), checksum, movement, battle,
+        return new Area(node.id(), dungeon.map(), checksum, movement, battle,
                 new DungeonRun(dungeon, battle, data, players, seed, tick));
     }
 
-    /** Level des Dungeons oder 0 für die Basis. */
-    int level() {
-        return level;
+    /** Knoten der Weltkarte oder 0 für die Basis. */
+    int node() {
+        return node;
     }
 
     TileMap map() {

@@ -24,6 +24,7 @@ import terra.shared.entity.EnemyAction;
 import terra.shared.entity.InputButtons;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
+import terra.shared.world.MapNode;
 import terra.shared.world.Pathfinder;
 import terra.shared.world.Pathfinder.Tile;
 import terra.shared.world.TestMapGenerator;
@@ -61,7 +62,7 @@ public final class DemoPlayer {
         this(client, data, seed, 0);
     }
 
-    /** @param dungeonLevel bricht immer wieder in einen Dungeon auf diesem Level auf */
+    /** @param dungeonLevel bricht immer wieder zum untersten Knoten auf diesem Level auf */
     public DemoPlayer(GameClient client, GameData data, long seed, int dungeonLevel) {
         this.dungeonLevel = dungeonLevel;
         this.client = client;
@@ -128,13 +129,13 @@ public final class DemoPlayer {
         if (client.dungeon() != null) {
             return explore(self, client.dungeon());
         }
-        if (dungeonLevel == 0 || client.progress().activeLevel() > 0) {
+        if (dungeonLevel == 0 || client.progress().activeNode() != MapNode.BASE) {
             return wander(self);
         }
         TileMap map = client.map();
-        if (client.usable() != null && client.map().get(client.usable().x(), client.usable().y()) == TileType.PORTAL) {
+        if (client.isAtPortal()) {
             if (ticks % USE_TICKS == 0 && !client.readyCheck().isRunning()) {
-                client.requestDungeon(dungeonLevel);
+                client.requestDungeon(client.worldMap().nodes(dungeonLevel).getFirst().id());
             }
             return 0;
         }

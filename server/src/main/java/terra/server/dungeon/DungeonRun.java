@@ -22,6 +22,7 @@ import terra.shared.dungeon.RunePuzzle;
 import terra.shared.dungeon.TrapCycle;
 import terra.shared.dungeon.Usable;
 import terra.shared.net.Message;
+import terra.shared.world.NodeType;
 import terra.shared.world.Pathfinder.Tile;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
@@ -56,16 +57,18 @@ public final class DungeonRun {
         SplitMix64 random = SplitMix64.stream(seed, STREAM_ENEMIES);
         Balancing balancing = new Balancing(data.balancing());
         DungeonConfig config = data.dungeon();
+        boolean elite = dungeon.type() == NodeType.ELITE;
         for (Room room : dungeon.rooms()) {
             if (room.type().hasEnemies()) {
-                int base = config.enemies(dungeon.level()) + (room.type().isGoal() ? config.goalExtraEnemies() : 0);
+                int base = config.enemies(dungeon.level()) + (room.type().isGoal() ? config.goalExtraEnemies() : 0)
+                        + (elite ? config.eliteExtraEnemies() : 0);
                 double toughness = switch (room.type()) {
                     case GOAL -> config.goalHealth();
                     case BOSS -> config.bossHealth();
                     default -> 1;
                 };
                 guards.put(room, battle.addGroup(spawnPoints(room, balancing.groupSize(base, players), random),
-                        toughness));
+                        elite ? toughness * config.eliteHealth() : toughness));
             }
         }
     }

@@ -50,16 +50,30 @@ class GameDataTest {
         GameData data = GameData.load();
         assertThrows(DataException.class, () -> new GameData(data.player(), data.world(), data.weapons(),
                 data.projectiles().subList(0, 1), data.enemies(), data.balancing(),
-                data.dungeon()));
+                data.dungeon(), data.worldMap()));
         assertThrows(DataException.class, () -> new GameData(data.player(), data.world(),
                 List.of(data.weapons().getFirst(), data.weapons().getFirst()), data.projectiles(), data.enemies(),
-                data.balancing(), data.dungeon()));
+                data.balancing(), data.dungeon(), data.worldMap()));
     }
 
     @Test
     void rejectsBrokenDungeonData() {
         assertThrows(DataException.class, () -> GameData.readDungeon(new StringReader("{}")));
-        assertThrows(DataException.class, () -> GameData.readDungeon(new StringReader("{\"biome\": \"forest\"}")));
+        assertThrows(DataException.class, () -> GameData.readDungeon(new StringReader("{\"baseRooms\": 7}")));
+    }
+
+    @Test
+    void rejectsBrokenWorldMapData() {
+        assertThrows(DataException.class, () -> GameData.readWorldMap(new StringReader("{}")));
+        String valid = "{\"biomes\": [\"a\", \"b\"], \"levelsPerBiome\": 20, \"minNodes\": 3, \"maxNodes\": 5,"
+                + " \"bossNodes\": 2, \"firstSpecialLevel\": 2, \"normalWeight\": 1}";
+        assertEquals("b", GameData.readWorldMap(new StringReader(valid)).biome(40));
+        for (String[] change : new String[][] {{"\"b\"", "\"a\""}, {"\"minNodes\": 3", "\"minNodes\": 1"},
+            {"\"maxNodes\": 5", "\"maxNodes\": 8"}, {"\"bossNodes\": 2", "\"bossNodes\": 1"},
+            {"\"normalWeight\": 1", "\"normalWeight\": 0"}}) {
+            String broken = valid.replace(change[0], change[1]);
+            assertThrows(DataException.class, () -> GameData.readWorldMap(new StringReader(broken)), broken);
+        }
     }
 
     private static void reject(String json) {

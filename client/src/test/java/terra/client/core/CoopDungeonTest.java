@@ -5,14 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
 import terra.client.net.GameClient;
-import terra.client.net.GameClient.Status;
 import terra.server.core.GameServer;
 import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
@@ -22,6 +19,8 @@ import terra.shared.net.MemoryConnection;
 import terra.shared.net.Message;
 import terra.shared.net.SimulatedConnection;
 import terra.shared.net.SimulatedConnection.Conditions;
+import terra.shared.world.MapNode;
+import terra.shared.world.MapProgress.Status;
 
 /** Selbstständige Clients brechen gemeinsam auf, spielen ganze Dungeons und kommen zurück. */
 class CoopDungeonTest {
@@ -98,15 +97,20 @@ class CoopDungeonTest {
             clients.forEach(client -> client.tick(PlayerInput.NONE));
             server.tick();
         }
-        Set<Integer> unlocked = new HashSet<>();
+        MapNode target = clients.getFirst().worldMap().nodes(level).getFirst();
+        boolean completed = results.getLast().result() == DungeonResult.COMPLETED;
         for (GameClient client : clients) {
-            assertEquals(Status.PLAYING, client.status(), () -> "" + client.failure());
+            assertEquals(GameClient.Status.PLAYING, client.status(), () -> "" + client.failure());
             assertNull(client.dungeon());
-            assertEquals(0, client.progress().activeLevel());
+            assertEquals(MapNode.BASE, client.progress().activeNode());
             assertEquals(results.getLast().result(), client.lastResult().result());
-            unlocked.add(client.progress().unlockedLevel());
+            assertEquals(target.id(), client.lastResult().node());
+            assertEquals(completed ? List.of(target.id()) : List.of(), client.mapProgress().completed());
+            for (MapNode neighbor : client.worldMap().nodes(level + 1)) {
+                assertEquals(completed && target.next().contains(neighbor.id()) ? Status.OPEN : Status.LOCKED,
+                        client.mapProgress().status(client.worldMap(), neighbor));
+            }
         }
-        assertEquals(Set.of(results.getLast().result() == DungeonResult.COMPLETED ? level + 1 : level), unlocked);
         return results;
     }
 }

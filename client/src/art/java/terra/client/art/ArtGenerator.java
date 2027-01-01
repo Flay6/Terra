@@ -90,6 +90,15 @@ public final class ArtGenerator {
             case RUNE_GLOW -> Furnishings.runeGlow(column);
             case PORTAL -> Furnishings.portal(width, height);
             case PORTAL_GLOW -> Furnishings.portalGlow(width, height, column, sheet.columns());
+            case MAP_TERRAIN -> Maps.terrain(width, column);
+            case MAP_EDGE -> Maps.edge(width, height, column);
+            case MAP_DECOR -> Maps.decor(width, column, row);
+            case MAP_NODE -> Maps.node(width, column, row);
+            case MAP_NODE_SMALL -> Maps.smallNode(width, column, row);
+            case MAP_BASE -> Maps.base(width, height);
+            case MAP_SELECTION -> Maps.selection(width);
+            case MAP_PING -> Maps.ping(width, height);
+            case MAP_FLAG -> Maps.flag(width, height);
         };
     }
 }

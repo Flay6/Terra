@@ -63,6 +63,15 @@ oder ganz durchsichtig. Schatten nicht mitzeichnen, die entstehen im Spiel.
 | `ground_earth.png` | 256x256 | 256x256 | nahtlose Fläche, Weg |
 | `ground_shore.png` | 256x256 | 256x256 | nahtlose Fläche, Ufer |
 | `ground_water.png` | 256x256 | 256x256 | nahtlose Fläche, Grund des Wassers |
+| `map_terrain.png` | 768x128 | 128x128 | Weltkarte, nahtlose Landschaft je Biom (Spalten): Wald, Höhle, Wüste, Eis, Vulkan, Schattenreich |
+| `map_edge.png` | 192x128 | 32x128 | Weltkarte, ausgefranster linker Rand je Biom (Spalten), senkrecht nahtlos |
+| `map_decor.png` | 96x144 | 24x24 | Weltkarte, 4 Dinge (Spalten) je Biom (Zeilen) |
+| `map_node.png` | 110x66 | 22x22 | Knoten: normal, Elite, Schatz, Händler, Boss (Spalten), Zeilen: offen, geschafft, gesperrt |
+| `map_node_small.png` | 50x30 | 10x10 | dieselben Knoten für kleine Maßstäbe |
+| `map_base.png` | 32x30 | 32x30 | Heimatbasis auf der Weltkarte |
+| `map_selection.png` | 30x30 | 30x30 | Rahmen um den gewählten Knoten |
+| `map_ping.png` | 13x18 | 13x18 | Zeiger eines Spielers, hell, wird im Spiel eingefärbt |
+| `map_flag.png` | 13x18 | 13x18 | Fahne über dem Knoten, in dem die Gruppe ist |
 
 Weitere Dateien:
 

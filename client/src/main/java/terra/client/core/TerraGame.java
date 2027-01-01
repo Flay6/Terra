@@ -19,6 +19,7 @@ import terra.client.render.CameraView;
 import terra.client.render.Effect;
 import terra.client.render.GraphicsSettings;
 import terra.client.render.LightMoods;
+import terra.client.render.MapArt;
 import terra.client.render.PixelScreen;
 import terra.client.render.PixelViewport;
 import terra.client.render.WorldRenderer;
@@ -28,6 +29,7 @@ import terra.client.ui.Hud;
 import terra.client.ui.MainMenu;
 import terra.client.ui.Overlay;
 import terra.client.ui.Texts;
+import terra.client.ui.WorldMapScreen;
 import terra.shared.core.FixedTimestep;
 import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
@@ -49,6 +51,8 @@ final class TerraGame extends ApplicationAdapter {
     /** So lange darf die Suche nach dem UDP-Weg dauern, bevor ein Hinweis erscheint. */
     private static final float UDP_HINT_SECONDS = 3;
     private static final float HELP_SECONDS = 20;
+    /** Pixel je Sekunde, mit denen die Tasten die Weltkarte verschieben. */
+    private static final float MAP_PAN_SPEED = 320;
 
     private final LaunchOptions options;
     private final Matrix4 projection = new Matrix4();
@@ -73,6 +77,8 @@ final class TerraGame extends ApplicationAdapter {
     private PlayerControls controls;
     private Hud hud;
     private DungeonHud dungeonHud;
+    private MapArt mapArt;
+    private WorldMapScreen mapScreen;
     private float helpSeconds;
     private long lastFrame;
     private float secondsOverTcp;
@@ -93,6 +99,8 @@ final class TerraGame extends ApplicationAdapter {
         graphics = new GraphicsSettings(options.quality());
         moods = LightMoods.read(Gdx.files.internal("light/moods.json").reader("UTF-8"));
         graphicsPanel = new GraphicsPanel(graphics, moods.placeNames());
+        mapArt = new MapArt();
+        mapScreen = new WorldMapScreen(data.worldMap(), mapArt);
         menu = new MainMenu(options.name(), options.address().toString());
         Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu));
         switch (options.mode()) {
@@ -126,7 +134,7 @@ final class TerraGame extends ApplicationAdapter {
         if (benchmark == null) {
             drawOverlay();
         } else if (inWorld) {
-            if (benchmark.step().isPlayed()) {
+            if (benchmark.step().hasOverlay()) {
                 drawOverlay();
             }
             if (benchmark.frameDone(Gdx.graphics.getDeltaTime(), world.spriteCount())) {
@@ -142,6 +150,9 @@ final class TerraGame extends ApplicationAdapter {
         stop();
         if (overlay != null) {
             overlay.dispose();
+        }
+        if (mapArt != null) {
+            mapArt.dispose();
         }
         if (screen != null) {
             screen.dispose();
@@ -196,7 +207,7 @@ final class TerraGame extends ApplicationAdapter {
         secondsOverTcp = 0;
         helpSeconds = HELP_SECONDS;
         view = new BattleView(data);
-        dungeonHud = new DungeonHud(data.dungeon().biome());
+        dungeonHud = new DungeonHud(data.worldMap());
         controls = new PlayerControls(data.weapons().size());
         Gdx.input.setInputProcessor(null);
         Gdx.graphics.setSystemCursor(SystemCursor.Crosshair);
@@ -205,6 +216,7 @@ final class TerraGame extends ApplicationAdapter {
     /** Beendet das laufende Spiel und kehrt ins Menü zurück. */
     private void stop() {
         if (session != null) {
+            mapScreen.close();
             session.close();
             session = null;
             Gdx.graphics.setSystemCursor(SystemCursor.Arrow);
@@ -219,7 +231,9 @@ final class TerraGame extends ApplicationAdapter {
         long now = System.nanoTime();
         int due = timestep.advance(now - lastFrame);
         lastFrame = now;
-        controls.readKeys();
+        if (!mapScreen.isOpen()) {
+            controls.readKeys();
+        }
         for (int i = 0; i < due; i++) {
             session.client().tick(nextInput(session.client()));
         }
@@ -231,7 +245,10 @@ final class TerraGame extends ApplicationAdapter {
         if (client.prediction() == null) {
             return PlayerInput.NONE;
         }
-        return benchmark != null ? benchmark.nextInput() : controls.next(client.prediction().state());
+        if (benchmark != null) {
+            return benchmark.nextInput();
+        }
+        return mapScreen.isOpen() ? controls.idle() : controls.next(client.prediction().state());
     }
 
     private void handleKeys() {
@@ -261,6 +278,8 @@ final class TerraGame extends ApplicationAdapter {
         }
         if (graphicsPanel.isOpen()) {
             handlePanelKeys();
+        } else if (mapScreen.isOpen()) {
+            handleMapKeys(session.client());
         } else if (Gdx.input.isKeyJustPressed(Keys.ESCAPE)) {
             stop();
             Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu));
@@ -271,23 +290,73 @@ final class TerraGame extends ApplicationAdapter {
 
     /** Alles im Dungeon selbst läuft über die Eingaben der Figur, hier geht es nur um Aufbruch und Abfrage. */
     private void handleDungeonKeys(GameClient client) {
+        handleAnswerKeys(client);
+        boolean atPortal = Gdx.input.isKeyJustPressed(Keys.E) && client.isAtPortal();
+        if (atPortal || Gdx.input.isKeyJustPressed(Keys.M)) {
+            openMap(client);
+        }
+    }
+
+    private void openMap(GameClient client) {
+        mapScreen.open(client);
+        if (mapScreen.isOpen()) {
+            Gdx.input.setInputProcessor(new MapInput(mapScreen));
+            Gdx.graphics.setSystemCursor(SystemCursor.Arrow);
+        }
+    }
+
+    /** Auch nötig, wenn sich die Karte von selbst geschlossen hat. */
+    private void leaveMap() {
+        mapScreen.close();
+        Gdx.input.setInputProcessor(null);
+        Gdx.graphics.setSystemCursor(SystemCursor.Crosshair);
+    }
+
+    private void handleMapKeys(GameClient client) {
+        handleAnswerKeys(client);
+        if (Gdx.input.isKeyJustPressed(Keys.ESCAPE) || Gdx.input.isKeyJustPressed(Keys.M)) {
+            leaveMap();
+            return;
+        }
+        float step = MAP_PAN_SPEED * Gdx.graphics.getDeltaTime();
+        float right = (Gdx.input.isKeyPressed(Keys.D) ? step : 0) - (Gdx.input.isKeyPressed(Keys.A) ? step : 0);
+        float up = (Gdx.input.isKeyPressed(Keys.W) ? step : 0) - (Gdx.input.isKeyPressed(Keys.S) ? step : 0);
+        if (right != 0 || up != 0) {
+            mapScreen.pan(-right, -up);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.E) || Gdx.input.isKeyJustPressed(Keys.ENTER)) {
+            mapScreen.start();
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.C)) {
+            mapScreen.showSuggestion();
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.RIGHT)) {
+            mapScreen.moveSelection(1, 0);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.LEFT)) {
+            mapScreen.moveSelection(-1, 0);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.UP)) {
+            mapScreen.moveSelection(0, 1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.DOWN)) {
+            mapScreen.moveSelection(0, -1);
+        }
+        // Gemeint sind Tastenpositionen: Auf deutschen Tastaturen liegen + und - dort, wo sonst ] und / sind.
+        if (Gdx.input.isKeyJustPressed(Keys.NUMPAD_ADD) || Gdx.input.isKeyJustPressed(Keys.RIGHT_BRACKET)) {
+            mapScreen.zoom(1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.NUMPAD_SUBTRACT) || Gdx.input.isKeyJustPressed(Keys.SLASH)) {
+            mapScreen.zoom(-1);
+        }
+    }
+
+    private static void handleAnswerKeys(GameClient client) {
         if (Gdx.input.isKeyJustPressed(Keys.R)) {
             client.answer(true);
         }
         if (Gdx.input.isKeyJustPressed(Keys.N)) {
             client.answer(false);
-        }
-        if (client.dungeon() != null || client.usable() == null) {
-            return;
-        }
-        if (Gdx.input.isKeyJustPressed(Keys.LEFT)) {
-            dungeonHud.changeLevel(client, -1);
-        }
-        if (Gdx.input.isKeyJustPressed(Keys.RIGHT)) {
-            dungeonHud.changeLevel(client, 1);
-        }
-        if (Gdx.input.isKeyJustPressed(Keys.E)) {
-            client.requestDungeon(dungeonHud.level(client));
         }
     }
 
@@ -325,6 +394,14 @@ final class TerraGame extends ApplicationAdapter {
             view.showChange(changed);
         }
         dungeonHud.update(client, Gdx.graphics.getDeltaTime());
+        if (benchmark != null) {
+            benchmark.showMap(mapScreen);
+        }
+        boolean mapWasOpen = mapScreen.isOpen();
+        mapScreen.update(Gdx.graphics.getDeltaTime());
+        if (mapWasOpen && !mapScreen.isOpen()) {
+            leaveMap();
+        }
         // Figur und Kamera runden dieselbe Position, sonst zittert die Figur gegen den Hintergrund.
         Prediction own = client.prediction();
         float alpha = timestep.alpha();
@@ -344,7 +421,7 @@ final class TerraGame extends ApplicationAdapter {
         double hour = graphicsPanel.shownHour(serverHour(client));
         String place = graphicsPanel.place();
         if (place == null && client.dungeon() != null) {
-            place = data.dungeon().biome();
+            place = data.worldMap().biome(client.dungeon().level());
         }
         if (benchmark != null) {
             Benchmark.Step step = benchmark.step();
@@ -388,6 +465,11 @@ final class TerraGame extends ApplicationAdapter {
             case PLAYING -> {
                 if (graphicsPanel.isOpen()) {
                     graphicsPanel.draw(overlay, batch, texts, serverHour(client));
+                    return;
+                }
+                if (mapScreen.isOpen()) {
+                    mapScreen.draw(overlay, batch, texts);
+                    dungeonHud.drawOverMap(overlay, batch, texts, client);
                     return;
                 }
                 if (client.map() != null) {

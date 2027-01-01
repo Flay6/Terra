@@ -11,8 +11,8 @@ Stand: 01.01.2027 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 | 2 | Netzwerk-Grundlage: hosten, per IP beitreten | erledigt am 30.12.2026, in `main` zusammengeführt |
 | 3 | Grafik-Demo Waldszene | erledigt, OK von Basti am 01.01.2027 |
 | 4 | Kampf mit 2 Gegnertypen | erledigt, OK von Basti am 01.01.2027 |
-| 5 | Dungeon-Generator | fertig am 01.01.2027, wartet auf OK von Basti |
-| 6 | Unendliche Weltkarte | offen |
+| 5 | Dungeon-Generator | erledigt, OK von Basti, gemergt am 01.01.2027 |
+| 6 | Unendliche Weltkarte | fertig am 01.01.2027, wartet auf OK von Basti |
 | 7 | Speichersystem und Heimatbasis | offen |
 | 8 | Beute, Inventar, Level-Ups, Fähigkeitenbaum | offen |
 | 9 | Bosse, weitere Gegner, Biome, Modifikatoren | offen |
@@ -23,7 +23,7 @@ Stand: 01.01.2027 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 
 Quelle für den Code ist seit dem 30.12.2026 das Repository https://github.com/Flay6/Terra (öffentlich). ZIPs gibt es weiterhin zum Testen unter Windows. Build-Ausgaben gehören nicht ins Repository, `referenz.png` auch nicht, solange die Rechte am Bild ungeklärt sind.
 
-## Stand des Codes (Meilenstein 5)
+## Stand des Codes (Meilenstein 6)
 
 **Starten** (Windows, Java 21 oder neuer, im Projektordner; der erste Start lädt Gradle und Bibliotheken):
 
@@ -33,12 +33,14 @@ Quelle für den Code ist seit dem 30.12.2026 das Repository https://github.com/F
 | `.\gradlew.bat runCoop` | lokaler Server und 2 Clients in Fenstern nebeneinander (Port 47810, Ausgaben in `client/build/coop`) |
 | `.\gradlew.bat runServer --args="--port=47800 --seed=42 --level=1"` | nur der Server ohne Grafik, Ende mit `stop` oder Strg+C |
 | `.\gradlew.bat build` | bauen und alle Tests ausführen |
-| `.\gradlew.bat benchmark` | 19 Szenen abspielen, in 5 davon kämpft die Figur selbstständig, 6 zeigen die Raumtypen im Dungeon, FPS messen, Bilder in `client/build/benchmark` speichern (rund 2 Minuten) |
+| `.\gradlew.bat benchmark` | 26 Szenen abspielen, in 5 davon kämpft die Figur selbstständig, 7 zeigen die Weltkarte, 6 die Raumtypen im Dungeon, FPS messen, Bilder in `client/build/benchmark` speichern (rund 2 Minuten) |
 | `.\gradlew.bat generateArt` | alle PNGs in `assets/sprites` neu zeichnen, überschreibt eigene Bilder |
 
-Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--seed=Zahl`, `--level=Zahl` (Dungeons bis zu diesem Level freischalten), `--name=Name`, `--window=640x360+20+60`, `--quality=low|medium|high`, `--benchmark=Ordner`. Ohne die ersten drei erscheint das Menü.
+Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--seed=Zahl`, `--level=Zahl` (auf der Weltkarte ist bis zu diesem Level alles offen), `--name=Name`, `--window=640x360+20+60`, `--quality=low|medium|high`, `--benchmark=Ordner`. Ohne die ersten drei erscheint das Menü.
 
-**Tasten:** WASD bewegen, Maus zielen, Linksklick Angriff (gedrückt halten wiederholt), Rechtsklick Spezialangriff, Leertaste Ausweichrolle, E benutzen (Portal, Truhe, Rune) oder halten, um einem Mitspieler aufzuhelfen, Pfeil links/rechts am Portal Level wählen, R und N auf die Bereit-Abfrage antworten, Q Waffe wechseln, F1 Hilfe, F3 Infos (FPS, Sprites, Uhrzeit, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F5 Grafikmenü (Stufe, Uhrzeit, Ort, jeder Effekt einzeln), F11 Vollbild, Esc zurück zum Menü.
+**Tasten:** WASD bewegen, Maus zielen, Linksklick Angriff (gedrückt halten wiederholt), Rechtsklick Spezialangriff, Leertaste Ausweichrolle, E benutzen (Portal, Truhe, Rune) oder halten, um einem Mitspieler aufzuhelfen, M Weltkarte ansehen, R und N auf die Bereit-Abfrage antworten, Q Waffe wechseln, F1 Hilfe, F3 Infos (FPS, Sprites, Uhrzeit, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F5 Grafikmenü (Stufe, Uhrzeit, Ort, jeder Effekt einzeln), F11 Vollbild, Esc zurück zum Menü.
+
+**Weltkarte:** E am Portal öffnet sie zum Aufbrechen, M überall in der Basis zum Ansehen. Ziehen oder WASD verschiebt, Mausrad oder + und - zoomt, Klick oder Pfeiltasten wählen einen Knoten. Aufbrechen mit E, Enter, dem Knopf oder einem zweiten Klick auf den Knoten. Rechtsklick zeigt ihn der Gruppe, C springt zum nächsten offenen Ziel, Esc oder M schließt.
 
 **Was es gibt**
 - `shared`: fester Zeitschritt, SplitMix64, Testkarte aus Seed mit Hainen, Lichtungen und Fackeln (`TestMapGenerator`), Kollision, `PlayerMovement`, Uhrzeit aus dem Server-Tick (`WorldConfig`, `data/world.json`), Nachrichten und Codec. Transport: `MemoryConnection` (Singleplayer), `NetworkClient`, `NetworkHost` und `NetworkConnection` (Netty), `SimulatedConnection` (Ping, Schwankung, Verlust).
@@ -50,6 +52,8 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 - Dungeons in `shared/dungeon`: `DungeonGenerator` und `DungeonLayout` (Räume und Gänge aus dem Seed), `DungeonCheck` (spielt jeden Dungeon probehalber durch), `RunePuzzle`, `TrapCycle`, `Usable`. Werte in `data/dungeons.json`.
 - Dungeons in `server`: `Area` (ein Ort mit Karte, Kampf und Spielern), `DungeonRun` (Ablauf im Dungeon), `ReadyVote` (Bereit-Abfrage), `EnemyGroup` (Gegner eines Raums).
 - Dungeons in `client`: `DungeonHud`, dazu Tore, Stacheln, Truhen, Runen und Portale in `Scenery` und `WorldRenderer`.
+- Weltkarte in `shared/world`: `WorldMap` (Knoten und Wege aus dem Seed), `MapNode`, `NodeType`, `MapProgress` (was geschafft und offen ist). Werte in `data/worldmap.json`.
+- Weltkarte in `client`: `WorldMapView` (Ausschnitt, Zoom, Auswahl, ohne Grafik testbar), `WorldMapScreen` (Zeichnen), `MapArt`, `MapInput` (Maus).
 - `client/src/art`: zeichnet alle Sprites per Code. Gehört nicht zum ausgelieferten Spiel.
 
 **Was bewusst noch fehlt**
@@ -58,13 +62,12 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 |---|---|
 | Nahtloser Boden für sehr große Karten (bisher ein Bild je Karte) | nur nötig, falls Karten größer werden als etwa 250x250 Tiles. Dungeons sind höchstens 216x105 |
 | Identität mit Schlüsselpaar | Meilenstein 7, zusammen mit den gespeicherten Charakteren |
-| Weitere Biome für Dungeons (bisher nur Wald mit eigenem Licht) | Meilenstein 9; die 6 Lichtstimmungen gibt es schon, wählbar über F5 |
+| Eigene Landschaft und Gegner je Biom (Dungeons haben bisher nur Licht und Namen ihres Bioms) | Meilenstein 9 |
 | Wiederverbinden, Passwort, Kicken, einstellbares Spielerlimit | Meilenstein 10 |
 | Grafikeinstellungen speichern, LAN-Suche, gespeicherter Name, Lobby, Pause im Singleplayer | Meilenstein 11 |
-| Auswahl des Dungeons auf der Weltkarte (bisher Level am Portal) | Meilenstein 6 |
-| Fortschritt speichern, Verlust von Rohstoffen bei Niederlage | Meilenstein 7 |
-| Inhalt der Truhen (bisher volles Leben, Ausdauer und Mana) | Meilenstein 8 |
-| Echte Bosse (bisher zähere Gegner auf jedem 10. Level) | Meilenstein 9 |
+| Fortschritt auf der Weltkarte speichern (bisher weg, sobald der Server endet), Verlust von Rohstoffen bei Niederlage | Meilenstein 7 |
+| Händler-Knoten mit Waren (bisher ein normaler Dungeon), Inhalt der Truhen (bisher volles Leben, Ausdauer und Mana) | Meilenstein 8 |
+| Echte Bosse (bisher zähere Gegner auf jedem 10. Level), neue Modifikatoren beim Wiederholen der Biome | Meilenstein 9 |
 | Minimap | Meilenstein 11 |
 | Fähigkeiten auf 1 bis 4, XP, Waffen als Gegenstände (bisher Wechsel mit Q) | Meilenstein 8 |
 | Tränke (bisher heilt die Figur nach 5 s ohne Treffer von selbst) | Meilenstein 7 mit dem Alchemisten |
@@ -100,11 +103,29 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 | Schatz | Jeder Spieler öffnet seine eigene Truhe |
 | Ziel, alle 10 Level Boss | Zähere Gegner, danach öffnet sich das Portal nach Hause |
 
-- Zurück geht es nur gemeinsam, auch beim Abbruch durch das Portal am Start. Wer das höchste Level schafft, schaltet das nächste frei, für alle auf dem Server.
+- Zurück geht es nur gemeinsam, auch beim Abbruch durch das Portal am Start. Ein geschaffter Dungeon schaltet seine Nachbarn auf der Weltkarte frei, für alle auf dem Server.
 - Nach 30 s am Boden ist man im Dungeon ausgeschieden und schaut einem Mitspieler zu. Liegt die ganze Gruppe 3 s, endet der Dungeon als Niederlage.
 - Wer während eines Dungeons beitritt, wartet in der Basis.
 
-**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle 185 Tests. Sie erzeugen 840 Dungeons von Level 1 bis 1.000.000 und prüfen Erreichbarkeit, Tore, Rätsel und Raumtypen. Ein einzelner Client und 4 Clients (perfekte Leitung sowie 150 ms Ping und 2 % Verlust) spielen selbstständig vom Portal bis zurück in die Basis. Dazu Einzelspieler im Fenster, ein eigener Server mit 2 Fenstern über UDP (beides vom `DemoPlayer` gespielt) und der Ablauf Portal, Bereit-Abfrage, Zuschauen, Rückkehr beim Hosten mit simulierten Tasten. Danach im echten Fenster mit Maus und Tastatur: ein ganzer Dungeon auf Level 1 mit allen Raumtypen, Levelwahl, Level 2 betreten, Niederlage; mit `runCoop` Bereit, Nein, Zuschauen und Abbruch. Für den ganzen Dungeon war das Leben der Figur nur zum Testen erhöht, weil die ferngesteuerte Eingabe für den Kampf zu langsam ist. Gemessen ohne Bildsynchronisation: im Dungeon auf Hoch rund 700 bis 1300 FPS, mit 2 Clients zugleich 550 bis 1000 je Client. Beim Betreten gibt es einmalig 0,2 bis 0,35 s Pause, weil die neue Landschaft entsteht. **Nicht getestet:** wie sich Kampf, Fallen und Rätsel für Menschen anfühlen und ob sie zu leicht oder zu schwer sind, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
+**Weltkarte im Überblick**
+
+- Endloser Streifen von links nach rechts: Spalte = Level = Entfernung von der Basis, 3 bis 5 Knoten je Level, 2 Bosse auf jedem 10. Level. Praktische Grenze ist Level 1.000.000.
+- Wege verbinden nur benachbarte Level und kreuzen sich nicht. Jeder Knoten ist von der Basis aus erreichbar, hat einen Weg weiter und lässt sich umgehen.
+- Ein geschaffter Knoten öffnet alle direkt verbundenen, auch die zurück. Geschaffte Dungeons darf man wiederholen.
+- Alle 20 Level wechselt das Biom: Wald, Höhle, Wüste, Eis, Vulkan, Schattenreich, dann von vorn.
+
+| Knoten | Dungeon |
+|---|---|
+| Normal | wie bisher |
+| Elite | ein Gegner mehr je Raum, alle mit 50 % mehr Leben |
+| Schatz | eine Schatzkammer mehr |
+| Händler | vorläufig wie normal |
+| Boss | vorläufig zähere Gegner am Ausgang |
+
+- Im Koop sehen alle dieselbe Karte. Rechtsklick markiert einen Knoten 8 s lang in der Farbe des Spielers. Aufbrechen darf jeder am Portal, danach kommt die Bereit-Abfrage, auch über der offenen Karte.
+- Die Karte hält das Spiel nicht an. Sie schließt sich, wenn die Figur getroffen wird oder den Ort wechselt.
+
+**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle 212 Tests. Sie prüfen auf der Weltkarte gleiche Karte bei gleichem Seed, Erreichbarkeit, Umgehbarkeit, Freischaltung, Ablehnung gesperrter oder erfundener Knoten und die Ansicht bis Level 1.000.000. Ein einzelner Client und 4 Clients (perfekte Leitung sowie 150 ms Ping und 2 % Verlust) spielen selbstständig vom Portal bis zurück in die Basis, danach ist der Knoten bei allen geschafft. Im echten Fenster mit Maus und Tastatur: Karte öffnen, ziehen, zoomen, auswählen, am Portal aufbrechen; mit `runCoop` zeigen, Bereit-Abfrage über der Karte und gemeinsamer Aufbruch. Die Karte nach einem geschafften Dungeon ist auf einem Bild aus `benchmark` geprüft, den Dungeon hat dort der `DemoPlayer` gespielt. Gemessen ohne Bildsynchronisation: Weltkarte rund 1150 bis 1300 FPS, Dungeon auf Hoch rund 830 bis 1200. Beim Betreten eines Dungeons gibt es einmalig rund 0,2 s Pause, weil die neue Landschaft entsteht. **Nicht getestet:** wie sich Kampf, Elite- und Boss-Dungeons für Menschen anfühlen und ob sie zu leicht oder zu schwer sind, Touchpad, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
 
 ## Technik und Versionen
 
@@ -315,9 +336,13 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 25. Der Takt der Stacheln folgt aus dem Server-Tick (`TrapCycle`) und wird nicht übertragen. Der Client zeigt ihn in der Zeit, in der die eigene Eingabe beim Server wirkt.
 26. Dungeons sind ein Baum aus Räumen, Tore liegen nur vor den Räumen dahinter. Darum kann sich niemand einschließen.
 27. Protokollversion 5: Ortswechsel, Bereit-Abfrage, Fortschritt, Tile-Änderungen, Auswertung und eine neue Karte mit Portal.
-28. Bis zur Weltkarte ist die Knoten-ID eines Dungeons sein Level. Gleicher Welt-Seed und gleiches Level ergeben denselben Dungeon.
+28. Ein Dungeon folgt aus Welt-Seed und Knoten-ID. Die ID ist Level mal 8 plus Spur, 0 ist die Basis. Die bis Meilenstein 5 benutzte ID (Level) gibt es nicht mehr.
 29. Der Wunsch nach einem Dungeon gilt beim Server 0,5 s lang. Er kommt über TCP und überholt sonst die letzten Schritte zum Portal.
 30. Auf der Weltkarte entspricht das Level der Entfernung von der Basis. Jeder Weg führt damit alle 10 Level über einen Boss.
+31. Protokollversion 6: Knoten statt Level, geschaffte Knoten, Markierungen und Prüfsumme der Weltkarte in `Welcome`.
+32. Der Client erzeugt die Weltkarte selbst aus dem Seed. Übertragen werden nur die IDs geschaffter Knoten, was offen ist, rechnet jeder aus. Ob ein Aufbruch erlaubt ist, entscheidet allein der Server.
+33. Die Karte entsteht in Abschnitten von 10 Leveln, höchstens 12 bleiben im Speicher. Jeder Abschnitt lässt sich einzeln erzeugen.
+34. Beim Zoomen ändern sich nur die Abstände, die Bilder bleiben 1:1 scharf. Klein herausgezoomt gibt es eigene kleine Zeichen.
 
 ## Offene Punkte
 
@@ -325,7 +350,7 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 |---|---|---|
 | Projektordner auf dem PC | – | Code liegt im Repository, zum Testen gibt es eine ZIP |
 | Schrift: bisher die Standardschrift aus libGDX | Meilenstein 11 | eigene Pixelschrift |
-| Stimmen Schwierigkeit und Länge der Dungeons? | OK zu Meilenstein 5 | Basti entscheidet beim Spielen. Alle Werte stehen in `shared/src/main/resources/data` |
+| Stimmen Schwierigkeit und Länge der Dungeons? | laufend | Basti entscheidet beim Spielen. Alle Werte stehen in `shared/src/main/resources/data` |
 | Stilvorlage `referenz.png` | – | Das Bild liegt in den Projektdateien unter `terra/referenz.png`, nicht im Repository; nur als Stilvorlage, nicht als Asset verwenden |
 
 ## Bekannte Fehler
@@ -334,4 +359,4 @@ Keine bekannt. Mit Java 26 meldet LWJGL beim Start `Unsupported JNI version dete
 
 ## Nächster Schritt
 
-Nach Bastis OK Meilenstein 6 in einem neuen Chat: unendliche Weltkarte mit Freischaltung. Sie ersetzt die Levelwahl am Portal (`DungeonHud`, `Message.StartDungeon`), der Dungeon bekommt dann die echte Knoten-ID (`Area.dungeon`, `GameClient.enter`).
+Nach Bastis OK Meilenstein 7 in einem neuen Chat: Speichersystem und Heimatbasis mit Rohstoffen und Ausbau. Gespeichert werden von der Weltkarte nur Seed und geschaffte Knoten (`MapProgress.completed`).

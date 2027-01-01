@@ -18,25 +18,28 @@ import terra.shared.entity.PlayerAction;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
 import terra.shared.entity.ProjectileState;
+import terra.shared.world.MapNode;
 import terra.shared.world.TileType;
+import terra.shared.world.WorldMap;
 
 /** Eigenes Binärformat. Beim Lesen wird jeder Wert geprüft, überzählige Bytes gelten als Fehler. */
 public final class MessageCodec {
-    public static final int PROTOCOL_VERSION = 5;
+    public static final int PROTOCOL_VERSION = 6;
     public static final int MAX_MESSAGE_BYTES = 1180;
     public static final int MAX_PLAYERS = 4;
     public static final int MAX_INPUTS = 60;
     /** So viele Gegner und Geschosse passen auch im ungünstigsten Fall zusammen in ein Zustandsupdate. */
     public static final int MAX_ENEMIES = 24;
     public static final int MAX_PROJECTILES = 16;
-    /** Höchstes Level, das übertragen werden kann. */
-    public static final int MAX_LEVEL = 1_000_000;
+    /** So viele geschaffte Knoten passen höchstens in eine Nachricht. */
+    public static final int MAX_COMPLETED_NODES = 250;
     private static final int MAX_NAME_BYTES = 64;
 
     private static final byte HELLO = 1;
     private static final byte INPUTS = 2;
     private static final byte START_DUNGEON = 3;
     private static final byte ANSWER = 4;
+    private static final byte PING_NODE = 5;
     private static final byte WELCOME = 64;
     private static final byte SNAPSHOT = 65;
     private static final byte DISCONNECT = 66;
@@ -48,6 +51,8 @@ public final class MessageCodec {
     private static final byte PROGRESS = 72;
     private static final byte READY_CHECK = 73;
     private static final byte DUNGEON_ENDED = 74;
+    private static final byte NODES_COMPLETED = 75;
+    private static final byte NODE_PINGED = 76;
     /** Genauigkeit der Positionen von Gegnern und Geschossen: Achtelpixel. */
     private static final float POSITION_STEPS = 8;
 
@@ -58,13 +63,13 @@ public final class MessageCodec {
     public static int parseLevel(String value) {
         try {
             int level = Integer.parseInt(value);
-            if (level >= 1 && level <= MAX_LEVEL) {
+            if (level >= 1 && level <= WorldMap.MAX_LEVEL) {
                 return level;
             }
         } catch (NumberFormatException e) {
             // Die Meldung unten gilt für beides.
         }
-        throw new IllegalArgumentException("Level muss eine Zahl von 1 bis " + MAX_LEVEL + " sein: " + value);
+        throw new IllegalArgumentException("Level muss eine Zahl von 1 bis " + WorldMap.MAX_LEVEL + " sein: " + value);
     }
 
     /** Rundet eine Position so, wie sie auch beim Empfänger ankommt. */
@@ -84,21 +89,28 @@ public final class MessageCodec {
                 out.putInt(inputs.inputs().isEmpty() ? 0 : inputs.inputs().getFirst().sequence());
                 inputs.inputs().forEach(input -> writeKeys(out, input.keys()));
             }
-            case Message.StartDungeon start -> out.put(START_DUNGEON).putInt(start.level());
+            case Message.StartDungeon start -> out.put(START_DUNGEON).putInt(start.node());
+            case Message.PingNode ping -> out.put(PING_NODE).putInt(ping.node());
             case Message.Answer answer -> out.put(ANSWER).put(flag(answer.ready()));
-            case Message.Welcome welcome -> out.put(WELCOME).putInt(welcome.playerId()).putLong(welcome.worldSeed());
+            case Message.Welcome welcome -> out.put(WELCOME).putInt(welcome.playerId()).putLong(welcome.worldSeed())
+                    .putInt(welcome.worldMapChecksum());
             case Message.EnterArea area -> {
-                out.put(ENTER_AREA).putInt(area.visit()).putInt(area.level()).putInt(area.mapChecksum());
+                out.put(ENTER_AREA).putInt(area.visit()).putInt(area.node()).putInt(area.mapChecksum());
                 writeState(out, area.state());
             }
             case Message.TileChanged changed -> out.put(TILE_CHANGED).putShort((short) changed.x())
                     .putShort((short) changed.y()).put(changed.type().id());
             case Message.Progress progress ->
-                    out.put(PROGRESS).putInt(progress.unlockedLevel()).putInt(progress.activeLevel());
-            case Message.ReadyCheck check -> out.put(READY_CHECK).putInt(check.level()).putInt(check.starterId())
+                    out.put(PROGRESS).putInt(progress.freeLevel()).putInt(progress.activeNode());
+            case Message.NodesCompleted completed -> {
+                out.put(NODES_COMPLETED).putShort((short) completed.nodes().size());
+                completed.nodes().forEach(out::putInt);
+            }
+            case Message.NodePinged pinged -> out.put(NODE_PINGED).putInt(pinged.playerId()).putInt(pinged.node());
+            case Message.ReadyCheck check -> out.put(READY_CHECK).putInt(check.node()).putInt(check.starterId())
                     .putInt(check.endTick()).put((byte) check.readySlots());
             case Message.DungeonEnded ended -> out.put(DUNGEON_ENDED).put((byte) ended.result().ordinal())
-                    .putInt(ended.level()).putInt(ended.seconds()).putInt(ended.kills())
+                    .putInt(ended.node()).putInt(ended.seconds()).putInt(ended.kills())
                     .putInt(ended.chests()).putInt(ended.allChests());
             case Message.PlayerJoined joined -> {
                 out.put(PLAYER_JOINED).putInt(joined.playerId()).put((byte) joined.slot());
@@ -154,15 +166,19 @@ public final class MessageCodec {
             Message message = switch (type) {
                 case HELLO -> readHello(in);
                 case INPUTS -> readInputs(in);
-                case START_DUNGEON -> new Message.StartDungeon(readLevel(in, 1));
+                case START_DUNGEON -> new Message.StartDungeon(readNode(in));
+                case PING_NODE -> new Message.PingNode(readNode(in));
                 case ANSWER -> new Message.Answer(readFlag(in));
-                case WELCOME -> new Message.Welcome(in.getInt(), in.getLong());
-                case ENTER_AREA -> new Message.EnterArea(readCounter(in), readLevel(in, 0), in.getInt(), readState(in));
+                case WELCOME -> new Message.Welcome(in.getInt(), in.getLong(), in.getInt());
+                case ENTER_AREA -> new Message.EnterArea(readCounter(in), readNodeOrBase(in), in.getInt(),
+                        readState(in));
                 case TILE_CHANGED -> readTileChanged(in);
-                case PROGRESS -> new Message.Progress(readLevel(in, 1), readLevel(in, 0));
-                case READY_CHECK -> new Message.ReadyCheck(readLevel(in, 0), in.getInt(), readCounter(in),
+                case PROGRESS -> new Message.Progress(readLevel(in), readNodeOrBase(in));
+                case NODES_COMPLETED -> readNodesCompleted(in);
+                case NODE_PINGED -> new Message.NodePinged(in.getInt(), readNode(in));
+                case READY_CHECK -> new Message.ReadyCheck(readNodeOrBase(in), in.getInt(), readCounter(in),
                         readCount(in, (1 << MAX_PLAYERS) - 1));
-                case DUNGEON_ENDED -> new Message.DungeonEnded(readEnum(in, DungeonResult.values()), readLevel(in, 1),
+                case DUNGEON_ENDED -> new Message.DungeonEnded(readEnum(in, DungeonResult.values()), readNode(in),
                         readCounter(in), readCounter(in), readCounter(in), readCounter(in));
                 case SNAPSHOT -> readSnapshot(in);
                 case PLAYER_JOINED -> readPlayerJoined(in);
@@ -202,12 +218,43 @@ public final class MessageCodec {
         return new Message.TileChanged(x, y, TileType.byId(type));
     }
 
-    private static int readLevel(ByteBuffer in, int min) throws ProtocolException {
+    private static int readLevel(ByteBuffer in) throws ProtocolException {
         int level = in.getInt();
-        if (level < min || level > MAX_LEVEL) {
+        if (level < 1 || level > WorldMap.MAX_LEVEL) {
             throw new ProtocolException("Ungültiges Level: " + level);
         }
         return level;
+    }
+
+    /** Ob es den Knoten auf dieser Weltkarte gibt, weiß erst der Empfänger. */
+    private static int readNode(ByteBuffer in) throws ProtocolException {
+        int node = in.getInt();
+        int level = MapNode.levelOf(node);
+        if (level < 1 || level > WorldMap.MAX_LEVEL || MapNode.laneOf(node) >= MapNode.LANES) {
+            throw new ProtocolException("Ungültiger Knoten: " + node);
+        }
+        return node;
+    }
+
+    private static int readNodeOrBase(ByteBuffer in) throws ProtocolException {
+        in.mark();
+        if (in.getInt() == MapNode.BASE) {
+            return MapNode.BASE;
+        }
+        in.reset();
+        return readNode(in);
+    }
+
+    private static Message.NodesCompleted readNodesCompleted(ByteBuffer in) throws ProtocolException {
+        int count = in.getShort();
+        if (count < 1 || count > MAX_COMPLETED_NODES) {
+            throw new ProtocolException("Ungültige Anzahl: " + count);
+        }
+        List<Integer> nodes = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            nodes.add(readNode(in));
+        }
+        return new Message.NodesCompleted(nodes);
     }
 
     private static int readCounter(ByteBuffer in) throws ProtocolException {
