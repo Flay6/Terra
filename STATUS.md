@@ -104,7 +104,7 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 - Nach 30 s am Boden ist man im Dungeon ausgeschieden und schaut einem Mitspieler zu. Liegt die ganze Gruppe 3 s, endet der Dungeon als Niederlage.
 - Wer während eines Dungeons beitritt, wartet in der Basis.
 
-**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle 181 Tests. Sie erzeugen 840 Dungeons von Level 1 bis 1.000.000 und prüfen Erreichbarkeit, Tore, Rätsel und Raumtypen. Ein einzelner Client und 4 Clients (perfekte Leitung sowie 150 ms Ping und 2 % Verlust) spielen selbstständig vom Portal bis zurück in die Basis. Dazu Einzelspieler im Fenster, ein eigener Server mit 2 Fenstern über UDP (beides vom `DemoPlayer` gespielt) und der Ablauf Portal, Bereit-Abfrage, Zuschauen, Rückkehr beim Hosten mit simulierten Tasten. Gemessen ohne Bildsynchronisation: im Dungeon auf Hoch rund 700 bis 1300 FPS, mit 2 Clients zugleich 550 bis 1000 je Client. Beim Betreten gibt es einmalig 0,2 bis 0,35 s Pause, weil die neue Landschaft entsteht. **Nicht getestet:** Maus und Tastatur am echten Fenster (die Umrechnung und der Eingabepuffer nur per Test), wie sich Kampf, Fallen und Rätsel für Menschen anfühlen und ob sie zu leicht oder zu schwer sind, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
+**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle 185 Tests. Sie erzeugen 840 Dungeons von Level 1 bis 1.000.000 und prüfen Erreichbarkeit, Tore, Rätsel und Raumtypen. Ein einzelner Client und 4 Clients (perfekte Leitung sowie 150 ms Ping und 2 % Verlust) spielen selbstständig vom Portal bis zurück in die Basis. Dazu Einzelspieler im Fenster, ein eigener Server mit 2 Fenstern über UDP (beides vom `DemoPlayer` gespielt) und der Ablauf Portal, Bereit-Abfrage, Zuschauen, Rückkehr beim Hosten mit simulierten Tasten. Danach im echten Fenster mit Maus und Tastatur: ein ganzer Dungeon auf Level 1 mit allen Raumtypen, Levelwahl, Level 2 betreten, Niederlage; mit `runCoop` Bereit, Nein, Zuschauen und Abbruch. Für den ganzen Dungeon war das Leben der Figur nur zum Testen erhöht, weil die ferngesteuerte Eingabe für den Kampf zu langsam ist. Gemessen ohne Bildsynchronisation: im Dungeon auf Hoch rund 700 bis 1300 FPS, mit 2 Clients zugleich 550 bis 1000 je Client. Beim Betreten gibt es einmalig 0,2 bis 0,35 s Pause, weil die neue Landschaft entsteht. **Nicht getestet:** wie sich Kampf, Fallen und Rätsel für Menschen anfühlen und ob sie zu leicht oder zu schwer sind, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
 
 ## Technik und Versionen
 
@@ -316,7 +316,8 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 26. Dungeons sind ein Baum aus Räumen, Tore liegen nur vor den Räumen dahinter. Darum kann sich niemand einschließen.
 27. Protokollversion 5: Ortswechsel, Bereit-Abfrage, Fortschritt, Tile-Änderungen, Auswertung und eine neue Karte mit Portal.
 28. Bis zur Weltkarte ist die Knoten-ID eines Dungeons sein Level. Gleicher Welt-Seed und gleiches Level ergeben denselben Dungeon.
-29. Auf der Weltkarte entspricht das Level der Entfernung von der Basis. Jeder Weg führt damit alle 10 Level über einen Boss.
+29. Der Wunsch nach einem Dungeon gilt beim Server 0,5 s lang. Er kommt über TCP und überholt sonst die letzten Schritte zum Portal.
+30. Auf der Weltkarte entspricht das Level der Entfernung von der Basis. Jeder Weg führt damit alle 10 Level über einen Boss.
 
 ## Offene Punkte
 

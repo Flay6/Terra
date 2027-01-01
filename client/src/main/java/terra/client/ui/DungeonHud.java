@@ -117,6 +117,12 @@ public final class DungeonHud {
         return RunePuzzle.isSolved(state, room.objects().size());
     }
 
+    /** Nach der Lösung lassen sich die Runen nicht mehr umschalten. */
+    private static boolean isSolvedRune(GameClient client, Tile rune) {
+        return client.dungeon().rooms().stream()
+                .anyMatch(room -> room.objects().contains(rune) && isSolved(room, client.map()));
+    }
+
     private static boolean isAt(Room room, TileMap map, TileType type) {
         return room.objects().stream().anyMatch(tile -> map.get(tile.x(), tile.y()) == type);
     }
@@ -128,7 +134,7 @@ public final class DungeonHud {
         }
         String hint = switch (client.map().get(tile.x(), tile.y())) {
             case CHEST -> texts.get("use.chest");
-            case RUNE_OFF, RUNE_ON -> texts.get("use.rune");
+            case RUNE_OFF, RUNE_ON -> isSolvedRune(client, tile) ? "" : texts.get("use.rune");
             case PORTAL -> portalHint(texts, client, tile);
             default -> "";
         };

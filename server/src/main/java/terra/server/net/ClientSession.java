@@ -25,6 +25,8 @@ public final class ClientSession {
     private int visit;
     private int messageBudget = MAX_MESSAGE_BUDGET;
     private ServerPlayer player;
+    private int requestedLevel;
+    private int requestEndTick;
 
     public ClientSession(Connection connection, int connectedTick) {
         this.connection = connection;
@@ -55,10 +57,26 @@ public final class ClientSession {
     /** Bringt den Spieler an einen anderen Ort. Alles vom bisherigen Ort ist damit hinfällig. */
     public void enter(int level, int mapChecksum, PlayerState state) {
         visit++;
+        forgetRequest();
         confirmedSnapshot = 0;
         sentSnapshots.clear();
         player.enter(state);
         send(new Message.EnterArea(visit, level, mapChecksum, state));
+    }
+
+    /** Merkt sich den Wunsch, in einen Dungeon aufzubrechen. */
+    public void request(int level, int endTick) {
+        requestedLevel = level;
+        requestEndTick = endTick;
+    }
+
+    /** Gewünschtes Level oder 0. */
+    public int requestedLevel(int tick) {
+        return tick <= requestEndTick ? requestedLevel : 0;
+    }
+
+    public void forgetRequest() {
+        requestedLevel = 0;
     }
 
     public void refillMessageBudget() {

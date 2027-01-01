@@ -21,6 +21,7 @@ final class PlayerControls {
     private final int weaponCount;
     private int weapon;
     private int aim;
+    private boolean useTapped;
 
     PlayerControls(int weaponCount) {
         this.weaponCount = weaponCount;
@@ -36,6 +37,9 @@ final class PlayerControls {
         }
         if (Gdx.input.isKeyJustPressed(Keys.SPACE)) {
             actions.press(InputButtons.DODGE);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.E)) {
+            useTapped = true;
         }
         if (Gdx.input.isKeyJustPressed(Keys.Q)) {
             weapon = (weapon + 1) % weaponCount;
@@ -57,6 +61,10 @@ final class PlayerControls {
         buttons |= held(Keys.W, InputButtons.UP) | held(Keys.S, InputButtons.DOWN)
                 | held(Keys.A, InputButtons.LEFT) | held(Keys.D, InputButtons.RIGHT)
                 | held(Keys.E, InputButtons.INTERACT);
+        if (useTapped) {
+            buttons |= InputButtons.INTERACT;
+            useTapped = false;
+        }
         if (Gdx.input.isButtonPressed(Buttons.LEFT)) {
             buttons |= InputButtons.ATTACK;
         }

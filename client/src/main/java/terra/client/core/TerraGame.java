@@ -395,9 +395,9 @@ final class TerraGame extends ApplicationAdapter {
                     dungeonHud.draw(overlay, batch, texts, client);
                 }
                 if (secondsOverTcp > UDP_HINT_SECONDS) {
-                    overlay.drawBottom(batch, texts.get("hint.tcp_only"));
+                    overlay.drawHelp(batch, texts.get("hint.tcp_only"), texts.get("hint.tcp_only2"));
                 } else if (helpSeconds > 0 && benchmark == null) {
-                    overlay.drawBottom(batch, texts.get("hint.fight"), texts.get("hint.controls"));
+                    overlay.drawHelp(batch, texts.get("hint.move"), texts.get("hint.fight"), texts.get("hint.keys"));
                 }
                 List<String> lines = new ArrayList<>();
                 if (session.inviteAddress() != null) {

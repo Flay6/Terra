@@ -38,6 +38,11 @@ public final class GameServer {
     static final int LOGIN_TIMEOUT_TICKS = 5 * GameConstants.TICKS_PER_SECOND;
     /** Pause nach einer Bereit-Abfrage, damit niemand die anderen damit überhäuft. */
     private static final int VOTE_PAUSE_TICKS = GameConstants.TICKS_PER_SECOND;
+    /**
+     * So lange gilt der Wunsch nach einem Dungeon. Er kommt über TCP und überholt damit die letzten Schritte zum
+     * Portal, die der Server noch nicht verrechnet hat.
+     */
+    private static final int REQUEST_TICKS = GameConstants.TICKS_PER_SECOND / 2;
 
     private final long worldSeed;
     private final int dataChecksum;
@@ -86,6 +91,7 @@ public final class GameServer {
         }
         removeClosed();
         base.tick(tick, playersIn(base));
+        checkRequests();
         sendHits(base);
         if (dungeon != null) {
             dungeon.tick(tick, playersIn(dungeon));
@@ -154,11 +160,21 @@ public final class GameServer {
         }
     }
 
+    private void checkRequests() {
+        for (ClientSession session : sessionsIn(base)) {
+            int level = session.requestedLevel(tick);
+            if (level > 0) {
+                requestDungeon(session, level);
+            }
+        }
+    }
+
     private void requestDungeon(ClientSession session, int level) {
         PlayerState state = session.player().state();
         Tile portal = Usable.near(base.map(), state.x(), state.y());
         // Ein ehrlicher Client kann hier landen, wenn jemand anders schneller war. Das ist kein Regelverstoß.
         if (dungeon == null && level <= unlockedLevel && !state.isOut() && portal != null) {
+            session.forgetRequest();
             startVote(level, session.player().id());
         }
     }
@@ -295,7 +311,7 @@ public final class GameServer {
             case Message.StartDungeon start -> {
                 requireJoined(session);
                 if (areaOf(session) == base) {
-                    requestDungeon(session, start.level());
+                    session.request(start.level(), tick + REQUEST_TICKS);
                 }
             }
             case Message.Answer answer -> {

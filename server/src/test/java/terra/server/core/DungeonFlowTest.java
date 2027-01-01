@@ -143,6 +143,29 @@ class DungeonFlowTest {
         assertEquals(0, first.level);
     }
 
+    /** Der Client ist dem Server ein paar Ticks voraus: Der Wunsch kommt an, bevor die Figur dort am Portal steht. */
+    @Test
+    void requestJustBeforeReachingThePortalCounts() {
+        Player player = join();
+        player.buttons = InputButtons.UP;
+        run(10);
+        player.send(new Message.StartDungeon(1));
+        run(2);
+        assertEquals(0, player.level);
+        run(25);
+        assertEquals(1, player.level);
+    }
+
+    @Test
+    void oldRequestIsForgotten() {
+        Player player = join();
+        player.send(new Message.StartDungeon(1));
+        run(40);
+        player.buttons = InputButtons.UP;
+        run(60);
+        assertEquals(0, player.level);
+    }
+
     @Test
     void invalidRequestsAreIgnored() {
         Player far = join();
