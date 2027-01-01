@@ -24,7 +24,7 @@ class GameClientTest {
     private static final GameData DATA = GameData.load();
 
     private final MemoryConnection.Pair pair = MemoryConnection.createPair();
-    private final GameClient client = new GameClient(pair.client(), DATA);
+    private final GameClient client = new GameClient(pair.client(), DATA, "Anna");
 
     /** Lange Irrfahrt mit vielen Kollisionen: Vorhersage und Server müssen exakt übereinstimmen. */
     @Test
@@ -49,7 +49,7 @@ class GameClientTest {
     void playsAgainstRealServerThread() throws InterruptedException {
         GameClient threaded;
         try (LocalServer server = LocalServer.start(7, DATA)) {
-            threaded = new GameClient(server.connect(), DATA);
+            threaded = new GameClient(server.connect(), DATA, "Anna");
             long deadline = System.nanoTime() + 10_000_000_000L;
             int ticks = 0;
             while (ticks < 60 && System.nanoTime() < deadline) {
@@ -78,7 +78,7 @@ class GameClientTest {
     void everyDisconnectReasonIsReported() {
         for (DisconnectReason reason : DisconnectReason.values()) {
             MemoryConnection.Pair other = MemoryConnection.createPair();
-            GameClient target = new GameClient(other.client(), DATA);
+            GameClient target = new GameClient(other.client(), DATA, "Anna");
             other.server().send(MessageCodec.encode(new Message.Disconnect(reason)), Delivery.RELIABLE);
             other.server().close();
             target.tick(0);
@@ -90,10 +90,23 @@ class GameClientTest {
     void lostConnectionAndGarbageAreReported() {
         pair.server().close();
         client.tick(0);
-        assertEquals(Failure.CONNECTION_LOST, client.failure());
+        assertEquals(Failure.UNREACHABLE, client.failure());
+
+        MemoryConnection.Pair running = MemoryConnection.createPair();
+        GameClient playing = new GameClient(running.client(), DATA, "Anna");
+        GameServer server = new GameServer(7, DATA);
+        server.accept(running.server());
+        server.tick();
+        playing.tick(0);
+        assertEquals(Status.PLAYING, playing.status());
+        running.server().close();
+        while (playing.status() == Status.PLAYING) {
+            playing.tick(0);
+        }
+        assertEquals(Failure.CONNECTION_LOST, playing.failure());
 
         MemoryConnection.Pair other = MemoryConnection.createPair();
-        GameClient target = new GameClient(other.client(), DATA);
+        GameClient target = new GameClient(other.client(), DATA, "Anna");
         other.server().send(new byte[] {77}, Connection.Delivery.RELIABLE);
         target.tick(0);
         assertEquals(Failure.INVALID_MESSAGE, target.failure());

@@ -14,15 +14,19 @@ public final class TestMapGenerator {
 
     private static final int BORDER = 2;
     private static final int SPAWN_CLEARING = 4;
-    private static final int TREE_SPACING = 2;
+    private static final int TREE_SPACING = 3;
+    /** Kantenlänge der Flächen, zwischen deren Baumdichten gemischt wird. Ergibt Haine und Lichtungen. */
+    private static final int GROVE_SIZE = 12;
+    private static final int TORCH_SPACING = 9;
     private static final int PONDS = 4;
-    private static final int TREE_ATTEMPTS = 320;
+    private static final int TREE_ATTEMPTS = 1500;
     private static final int BUSH_ATTEMPTS = 110;
     private static final int ROCK_ATTEMPTS = 80;
 
     private static final long STREAM_PATHS = 1;
     private static final long STREAM_WATER = 2;
     private static final long STREAM_OBJECTS = 3;
+    private static final long STREAM_GROVES = 4;
 
     private final long seed;
     private final TileType[] tiles = new TileType[WIDTH * HEIGHT];
@@ -42,7 +46,8 @@ public final class TestMapGenerator {
         carvePaths();
         placePonds();
         SplitMix64 random = SplitMix64.stream(seed, STREAM_OBJECTS);
-        scatter(random, TileType.TREE, TREE_ATTEMPTS);
+        placeTorches();
+        plantTrees(random);
         scatter(random, TileType.BUSH, BUSH_ATTEMPTS);
         scatter(random, TileType.ROCK, ROCK_ATTEMPTS);
         placeBorder();
@@ -118,10 +123,55 @@ public final class TestMapGenerator {
         for (int i = 0; i < attempts; i++) {
             int x = random.nextInt(WIDTH);
             int y = random.nextInt(HEIGHT);
-            if (isOpenGrass(x, y) && (type != TileType.TREE || !treeNear(x, y))) {
+            if (isOpenGrass(x, y)) {
                 tiles[index(x, y)] = type;
             }
         }
+    }
+
+    /** Fackeln stehen in festem Abstand am Rand der waagerechten Wege und an den Ecken der Startlichtung. */
+    private void placeTorches() {
+        for (int x = BORDER + 2; x < WIDTH - BORDER - 2; x += TORCH_SPACING) {
+            for (int y = HEIGHT - BORDER - 2; y > BORDER; y--) {
+                if (isOpenGrass(x, y) && tiles[index(x, y - 1)] == TileType.PATH) {
+                    tiles[index(x, y)] = TileType.TORCH;
+                    break;
+                }
+            }
+        }
+        for (int dx = -SPAWN_CLEARING; dx <= SPAWN_CLEARING; dx += 2 * SPAWN_CLEARING) {
+            for (int dy = -SPAWN_CLEARING; dy <= SPAWN_CLEARING; dy += 2 * SPAWN_CLEARING) {
+                if (tiles[index(spawnX + dx, spawnY + dy)] == TileType.GRASS) {
+                    tiles[index(spawnX + dx, spawnY + dy)] = TileType.TORCH;
+                }
+            }
+        }
+    }
+
+    private void plantTrees(SplitMix64 random) {
+        for (int i = 0; i < TREE_ATTEMPTS; i++) {
+            int x = random.nextInt(WIDTH);
+            int y = random.nextInt(HEIGHT);
+            if (random.nextInt(100) < treeDensity(x, y) && isOpenGrass(x, y) && !treeNear(x, y)) {
+                tiles[index(x, y)] = TileType.TREE;
+            }
+        }
+    }
+
+    /** Prozent von 0 bis 100, weich gemischt zwischen den Ecken der Flächen. Nur Ganzzahlen. */
+    private int treeDensity(int x, int y) {
+        int cellX = x / GROVE_SIZE;
+        int cellY = y / GROVE_SIZE;
+        int right = x % GROVE_SIZE;
+        int up = y % GROVE_SIZE;
+        int bottom = grove(cellX, cellY) * (GROVE_SIZE - right) + grove(cellX + 1, cellY) * right;
+        int top = grove(cellX, cellY + 1) * (GROVE_SIZE - right) + grove(cellX + 1, cellY + 1) * right;
+        int density = (bottom * (GROVE_SIZE - up) + top * up) / (GROVE_SIZE * GROVE_SIZE);
+        return Math.max(0, density * 2 - 75);
+    }
+
+    private int grove(int cellX, int cellY) {
+        return SplitMix64.stream(seed, STREAM_GROVES + ((long) cellY * WIDTH + cellX) * 16).nextInt(101);
     }
 
     private boolean isOpenGrass(int x, int y) {
@@ -144,7 +194,7 @@ public final class TestMapGenerator {
         for (int y = 0; y < HEIGHT; y++) {
             for (int x = 0; x < WIDTH; x++) {
                 if (x < BORDER || y < BORDER || x >= WIDTH - BORDER || y >= HEIGHT - BORDER) {
-                    tiles[index(x, y)] = (x + y * 2) % 5 == 0 ? TileType.TREE : TileType.BUSH;
+                    tiles[index(x, y)] = (x + y * 2) % 7 == 0 ? TileType.TREE : TileType.BUSH;
                 }
             }
         }

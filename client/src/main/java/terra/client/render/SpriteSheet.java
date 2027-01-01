@@ -1,0 +1,86 @@
+package terra.client.render;
+
+/** Alle Bilddateien unter assets/sprites mit ihren Maßen. Spalten sind Varianten oder Animationsphasen. */
+public enum SpriteSheet {
+    OAK("tree_oak", 96, 128, 3, 1),
+    LINDEN("tree_linden", 80, 108, 2, 1),
+    BIRCH("tree_birch", 64, 96, 2, 1),
+    PINE("tree_pine", 64, 116, 2, 1),
+    BUSH("bush", 36, 28, 4, 1),
+    ROCK("rock", 28, 22, 3, 1),
+    STUMP("stump", 24, 20, 1, 1),
+    TORCH("torch", 16, 30, 1, 1),
+    FLAME("flame", 12, 16, 4, 1),
+    SHORT_GRASS("grass_short", 12, 9, 6, 1),
+    TALL_GRASS("grass_tall", 18, 20, 5, 1),
+    GOLDEN_GRASS("grass_golden", 18, 24, 5, 1),
+    FERN("fern", 26, 18, 2, 1),
+    WHITE_FLOWERS("flowers_white", 16, 18, 3, 1),
+    YELLOW_FLOWERS("flowers_yellow", 16, 18, 3, 1),
+    PINK_FLOWERS("flowers_pink", 16, 18, 2, 1),
+    VIOLET_FLOWERS("flowers_violet", 16, 20, 3, 1),
+    MUSHROOMS("mushrooms", 14, 12, 2, 1),
+    REEDS("reeds", 16, 26, 2, 1),
+    LILY_PAD("lily_pad", 14, 9, 3, 1),
+    LITTER("leaves_fallen", 14, 10, 4, 1),
+    /** Zeilen in der Reihenfolge von {@link terra.shared.entity.Direction}, Spalten sind Laufphasen. */
+    PLAYER_1("player1", 24, 32, 4, 4),
+    PLAYER_2("player2", 24, 32, 4, 4),
+    PLAYER_3("player3", 24, 32, 4, 4),
+    PLAYER_4("player4", 24, 32, 4, 4),
+    BUTTERFLY("butterfly", 9, 8, 3, 3),
+    LEAF("leaf", 6, 6, 4, 2),
+    GROUND_GRASS("ground_grass", 256, 256, 1, 1),
+    GROUND_MEADOW("ground_meadow", 256, 256, 1, 1),
+    GROUND_FOREST("ground_forest", 256, 256, 1, 1),
+    GROUND_EARTH("ground_earth", 256, 256, 1, 1),
+    GROUND_SHORE("ground_shore", 256, 256, 1, 1),
+    GROUND_WATER("ground_water", 256, 256, 1, 1);
+
+    private final String name;
+    private final int frameWidth;
+    private final int frameHeight;
+    private final int columns;
+    private final int rows;
+
+    SpriteSheet(String name, int frameWidth, int frameHeight, int columns, int rows) {
+        this.name = name;
+        this.frameWidth = frameWidth;
+        this.frameHeight = frameHeight;
+        this.columns = columns;
+        this.rows = rows;
+    }
+
+    public String fileName() {
+        return name + ".png";
+    }
+
+    public int frameWidth() {
+        return frameWidth;
+    }
+
+    public int frameHeight() {
+        return frameHeight;
+    }
+
+    public int columns() {
+        return columns;
+    }
+
+    public int rows() {
+        return rows;
+    }
+
+    public int width() {
+        return frameWidth * columns;
+    }
+
+    public int height() {
+        return frameHeight * rows;
+    }
+
+    /** Bodenflächen werden in die Karte eingerechnet, alles andere kommt in den Texturatlas. */
+    boolean isGround() {
+        return ordinal() >= GROUND_GRASS.ordinal();
+    }
+}

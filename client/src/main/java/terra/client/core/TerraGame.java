@@ -1,5 +1,8 @@
 package terra.client.core;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 import com.badlogic.gdx.ApplicationAdapter;
@@ -11,82 +14,114 @@ import com.badlogic.gdx.math.Matrix4;
 import terra.client.net.GameClient;
 import terra.client.net.Prediction;
 import terra.client.render.CameraView;
+import terra.client.render.Figure;
+import terra.client.render.GraphicsSettings;
+import terra.client.render.LightMoods;
 import terra.client.render.PixelScreen;
 import terra.client.render.PixelViewport;
 import terra.client.render.WorldRenderer;
+import terra.client.ui.GraphicsPanel;
+import terra.client.ui.MainMenu;
 import terra.client.ui.Overlay;
 import terra.client.ui.Texts;
-import terra.server.core.LocalServer;
 import terra.shared.core.FixedTimestep;
 import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
+import terra.shared.entity.PlayerState;
+import terra.shared.net.Connection;
+import terra.shared.net.MessageCodec;
+import terra.shared.net.PlayerNames;
+import terra.shared.net.ServerAddress;
+import terra.shared.net.SimulatedConnection;
 import terra.shared.world.TileMap;
 
-/** Singleplayer: startet den lokalen Server, verbindet sich damit und zeichnet das Spiel. */
+/** Wechselt zwischen Startmenü und laufendem Spiel und zeichnet beides. */
 final class TerraGame extends ApplicationAdapter {
+    static final String TITLE = "Terra";
     static final int WINDOW_WIDTH = PixelViewport.WIDTH * 2;
     static final int WINDOW_HEIGHT = PixelViewport.HEIGHT * 2;
     private static final int MAX_TICKS_PER_FRAME = 10;
+    /** So lange darf die Suche nach dem UDP-Weg dauern, bevor ein Hinweis erscheint. */
+    private static final float UDP_HINT_SECONDS = 3;
 
-    private final long worldSeed;
-    private final FixedTimestep timestep = new FixedTimestep(GameConstants.TICK_NANOS, MAX_TICKS_PER_FRAME);
+    private final LaunchOptions options;
     private final Matrix4 projection = new Matrix4();
-    private LocalServer server;
-    private GameClient client;
+    private GameData data;
+    private FixedTimestep timestep;
+    private GameSession session;
+    private MainMenu menu;
     private SpriteBatch batch;
     private PixelScreen screen;
     private Overlay overlay;
     private Texts texts;
     private WorldRenderer world;
+    private GraphicsSettings graphics;
+    private GraphicsPanel graphicsPanel;
+    private LightMoods moods;
+    /** Nur beim Start mit --benchmark gesetzt. */
+    private Benchmark benchmark;
+    private CameraView camera;
+    private List<Figure> figures = List.of();
     private long lastFrame;
+    private float secondsOverTcp;
     private boolean debug;
 
-    TerraGame(long worldSeed) {
-        this.worldSeed = worldSeed;
+    TerraGame(LaunchOptions options) {
+        this.options = options;
     }
 
     @Override
     public void create() {
-        GameData data = GameData.load();
+        data = GameData.load();
         texts = new Texts();
         batch = new SpriteBatch();
         screen = new PixelScreen();
         overlay = new Overlay();
-        server = LocalServer.start(worldSeed, data);
-        client = new GameClient(server.connect(), data);
-        lastFrame = System.nanoTime();
+        graphics = new GraphicsSettings(options.quality());
+        moods = LightMoods.read(Gdx.files.internal("light/moods.json").reader("UTF-8"));
+        graphicsPanel = new GraphicsPanel(graphics, moods.placeNames());
+        menu = new MainMenu(options.name(), options.address().toString());
+        Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu));
+        switch (options.mode()) {
+            case MENU -> {
+                // Das Menü ist schon bereit.
+            }
+            case SINGLE -> start(GameSession.single(data, options.name(), options.seed()));
+            case HOST -> host(options.name());
+            case JOIN -> start(GameSession.join(data, options.name(), options.address()));
+        }
+        if (options.benchmark() != null) {
+            benchmark = new Benchmark(options.benchmark());
+        }
     }
 
     @Override
     public void render() {
         handleKeys();
-        long now = System.nanoTime();
-        int due = timestep.advance(now - lastFrame);
-        lastFrame = now;
-        for (int i = 0; i < due; i++) {
-            client.tick(KeyboardInput.movementButtons());
+        if (session != null) {
+            tickSession();
         }
-
+        boolean inWorld = session != null && session.client().map() != null;
+        if (inWorld) {
+            renderWorld();
+        }
         screen.begin();
-        if (client.map() != null) {
-            drawWorld();
+        if (inWorld) {
+            world.present();
+            drawNames();
         }
-        drawOverlay();
+        if (benchmark == null) {
+            drawOverlay();
+        } else if (inWorld && benchmark.frameDone(Gdx.graphics.getDeltaTime(), world.spriteCount())) {
+            Gdx.app.exit();
+        }
         screen.end();
         screen.drawToWindow(batch);
     }
 
     @Override
     public void dispose() {
-        if (client != null) {
-            client.close();
-        }
-        if (server != null) {
-            server.close();
-        }
-        if (world != null) {
-            world.dispose();
-        }
+        stop();
         if (overlay != null) {
             overlay.dispose();
         }
@@ -98,13 +133,83 @@ final class TerraGame extends ApplicationAdapter {
         }
     }
 
+    private void activateMenu() {
+        menu.showMessage("");
+        if (menu.selected().isField()) {
+            menu.move(1);
+            return;
+        }
+        if (!PlayerNames.isValid(menu.name())) {
+            menu.showMessage(texts.get("menu.invalid_name"));
+            return;
+        }
+        switch (menu.selected()) {
+            case SINGLE -> start(GameSession.single(data, menu.name(), options.seed()));
+            case HOST -> host(menu.name());
+            case JOIN -> join();
+            case NAME, ADDRESS -> throw new IllegalStateException("Felder sind oben schon behandelt");
+        }
+    }
+
+    private void host(String name) {
+        try {
+            start(GameSession.host(data, name, options.seed(), options.port()));
+        } catch (IOException e) {
+            Gdx.app.error(TITLE, "Hosten nicht möglich", e);
+            menu.showMessage(texts.get("menu.port_in_use", Integer.toString(options.port())));
+        }
+    }
+
+    private void join() {
+        ServerAddress address;
+        try {
+            address = ServerAddress.parse(menu.address());
+        } catch (IllegalArgumentException e) {
+            menu.showMessage(texts.get("menu.invalid_address"));
+            return;
+        }
+        start(GameSession.join(data, menu.name(), address));
+    }
+
+    private void start(GameSession newSession) {
+        session = newSession;
+        timestep = new FixedTimestep(GameConstants.TICK_NANOS, MAX_TICKS_PER_FRAME);
+        lastFrame = System.nanoTime();
+        secondsOverTcp = 0;
+        Gdx.input.setInputProcessor(null);
+    }
+
+    /** Beendet das laufende Spiel und kehrt ins Menü zurück. */
+    private void stop() {
+        if (session != null) {
+            session.close();
+            session = null;
+        }
+        if (world != null) {
+            world.dispose();
+            world = null;
+        }
+    }
+
+    private void tickSession() {
+        long now = System.nanoTime();
+        int due = timestep.advance(now - lastFrame);
+        lastFrame = now;
+        for (int i = 0; i < due; i++) {
+            session.client().tick(buttons());
+        }
+        boolean overTcp = session.client().link().path() == Connection.Path.TCP;
+        secondsOverTcp = overTcp ? secondsOverTcp + Gdx.graphics.getDeltaTime() : 0;
+    }
+
+    private int buttons() {
+        if (benchmark != null) {
+            return benchmark.buttons();
+        }
+        return KeyboardInput.movementButtons();
+    }
+
     private void handleKeys() {
-        if (Gdx.input.isKeyJustPressed(Keys.ESCAPE)) {
-            Gdx.app.exit();
-        }
-        if (Gdx.input.isKeyJustPressed(Keys.F3)) {
-            debug = !debug;
-        }
         if (Gdx.input.isKeyJustPressed(Keys.F11)) {
             if (Gdx.graphics.isFullscreen()) {
                 Gdx.graphics.setWindowedMode(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -112,52 +217,148 @@ final class TerraGame extends ApplicationAdapter {
                 Gdx.graphics.setFullscreenMode(Gdx.graphics.getDisplayMode());
             }
         }
+        if (session == null) {
+            return;
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.F3)) {
+            debug = !debug;
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.F4)) {
+            session.nextSimulatedConditions();
+            debug = true;
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.F5)) {
+            graphicsPanel.toggleOpen();
+        }
+        if (graphicsPanel.isOpen()) {
+            handlePanelKeys();
+        } else if (Gdx.input.isKeyJustPressed(Keys.ESCAPE)) {
+            stop();
+            Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu));
+        }
     }
 
-    private void drawWorld() {
+    private void handlePanelKeys() {
+        if (Gdx.input.isKeyJustPressed(Keys.ESCAPE)) {
+            graphicsPanel.toggleOpen();
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.UP)) {
+            graphicsPanel.move(-1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.DOWN)) {
+            graphicsPanel.move(1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.LEFT)) {
+            graphicsPanel.change(-1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.RIGHT) || Gdx.input.isKeyJustPressed(Keys.ENTER)) {
+            graphicsPanel.change(1);
+        }
+    }
+
+    private void renderWorld() {
+        GameClient client = session.client();
         TileMap map = client.map();
         if (world == null) {
-            world = new WorldRenderer(map);
+            world = new WorldRenderer(map, client.worldSeed(), graphics, moods);
         }
         // Figur und Kamera runden dieselbe Position, sonst zittert die Figur gegen den Hintergrund.
         Prediction own = client.prediction();
         float alpha = timestep.alpha();
         int x = Math.round(own.renderX(alpha));
         int y = Math.round(own.renderY(alpha));
-        CameraView camera = CameraView.follow(x, y, map.pixelWidth(), map.pixelHeight());
+        figures = new ArrayList<>();
+        for (GameClient.RemotePlayer other : client.others(alpha)) {
+            PlayerState state = other.state();
+            figures.add(new Figure(Math.round(state.x()), Math.round(state.y()), state.facing(), state.moving(),
+                    other.info().slot(), other.info().name()));
+        }
+        if (client.self() != null) {
+            figures.add(new Figure(x, y, own.state().facing(), own.state().moving(),
+                    client.self().slot(), client.self().name()));
+        }
+        camera = CameraView.follow(x, y, map.pixelWidth(), map.pixelHeight());
+        double hour = graphicsPanel.shownHour(serverHour(client));
+        String place = graphicsPanel.place();
+        if (benchmark != null) {
+            Benchmark.Step step = benchmark.step();
+            hour = step.hour();
+            place = step.place();
+            if (graphics.quality() != step.quality()) {
+                graphics.setQuality(step.quality());
+            }
+        }
+        world.render(new WorldRenderer.Scene(camera, figures, hour, place, Gdx.graphics.getDeltaTime()));
+    }
+
+    private double serverHour(GameClient client) {
+        return data.world().hourAt(client.lastServerTick());
+    }
+
+    /** Namen stehen über dem fertigen Bild, damit sie bei jedem Licht gut lesbar sind. */
+    private void drawNames() {
+        if (figures.size() < 2) {
+            return;
+        }
         batch.setProjectionMatrix(projection.setToOrtho2D(camera.left(), camera.bottom(),
                 PixelViewport.WIDTH, PixelViewport.HEIGHT));
         batch.begin();
-        world.render(batch, camera, own.state(), x, y, Gdx.graphics.getDeltaTime());
+        figures.forEach(figure -> overlay.drawName(batch, figure.name(), figure.x(), figure.y() + Figure.HEIGHT));
         batch.end();
     }
 
     private void drawOverlay() {
         batch.setProjectionMatrix(projection.setToOrtho2D(0, 0, PixelViewport.WIDTH, PixelViewport.HEIGHT));
         batch.begin();
-        switch (client.status()) {
-            case CONNECTING -> overlay.drawCenter(batch, texts.get("status.connecting"));
-            case PLAYING -> {
-                overlay.drawBottom(batch, texts.get("hint.controls"));
-                if (debug) {
-                    drawDebug();
-                }
-            }
-            case FAILED -> overlay.drawCenter(batch,
-                    texts.get("failure." + client.failure().name().toLowerCase(Locale.ROOT)),
-                    texts.get("hint.quit"));
+        if (session == null) {
+            menu.draw(overlay, batch, texts);
+        } else {
+            drawSessionOverlay(session.client());
         }
         batch.end();
     }
 
-    private void drawDebug() {
+    private void drawSessionOverlay(GameClient client) {
+        switch (client.status()) {
+            case CONNECTING -> overlay.drawCenter(batch, texts.get("status.connecting"), texts.get("hint.back"));
+            case PLAYING -> {
+                if (graphicsPanel.isOpen()) {
+                    graphicsPanel.draw(overlay, batch, texts, serverHour(client));
+                    return;
+                }
+                overlay.drawBottom(batch, secondsOverTcp > UDP_HINT_SECONDS
+                        ? texts.get("hint.tcp_only") : texts.get("hint.controls"));
+                List<String> lines = new ArrayList<>();
+                if (session.inviteAddress() != null) {
+                    lines.add(texts.get("status.hosting", session.inviteAddress(), client.playerCount(),
+                            MessageCodec.MAX_PLAYERS));
+                }
+                if (debug) {
+                    addDebugLines(lines, client);
+                }
+                overlay.drawTopLeft(batch, lines.toArray(String[]::new));
+            }
+            case FAILED -> overlay.drawCenter(batch,
+                    texts.get("failure." + client.failure().name().toLowerCase(Locale.ROOT)),
+                    texts.get("hint.back"));
+        }
+    }
+
+    private void addDebugLines(List<String> lines, GameClient client) {
         Prediction own = client.prediction();
         int x = (int) own.state().x();
         int y = (int) own.state().y();
-        overlay.drawTopLeft(batch,
-                texts.get("debug.fps", Gdx.graphics.getFramesPerSecond()),
-                texts.get("debug.position", x, y, x / GameConstants.TILE_SIZE, y / GameConstants.TILE_SIZE),
-                texts.get("debug.server", Integer.toString(client.lastServerTick()), own.corrections()),
-                texts.get("debug.seed", Long.toString(client.worldSeed())));
+        Connection.Link link = client.link();
+        SimulatedConnection.Conditions simulated = session.simulatedConditions();
+        lines.add(texts.get("debug.fps", Gdx.graphics.getFramesPerSecond()));
+        lines.add(texts.get("debug.graphics", world.spriteCount(), world.drawCalls(),
+                GraphicsPanel.clock(serverHour(client))));
+        lines.add(texts.get("debug.position", x, y, x / GameConstants.TILE_SIZE, y / GameConstants.TILE_SIZE));
+        lines.add(texts.get("debug.server", Integer.toString(client.lastServerTick()), own.corrections()));
+        lines.add(texts.get("debug.link", texts.get("link." + link.path().name().toLowerCase(Locale.ROOT)),
+                link.pingMillis(), client.playerCount()));
+        lines.add(texts.get("debug.simulation", simulated.pingMillis(), simulated.jitterMillis(),
+                simulated.lossPercent()));
+        lines.add(texts.get("debug.seed", Long.toString(client.worldSeed())));
     }
 }

@@ -1,0 +1,22 @@
+{
+  "day": [
+    {"hour": 0, "mood": {"ambient": [0.2, 0.3, 0.5], "sun": [0.16, 0.24, 0.36], "tint": [0.92, 1.0, 1.12], "rays": 0.1, "fog": 0.25, "darkness": 1, "saturation": 0.88, "contrast": 1.04}},
+    {"hour": 4.6, "mood": {"ambient": [0.24, 0.32, 0.5], "sun": [0.1, 0.16, 0.24], "tint": [0.94, 1.0, 1.1], "rays": 0.05, "fog": 0.35, "darkness": 0.9, "saturation": 0.9, "contrast": 1.03}},
+    {"hour": 5.5, "mood": {"ambient": [0.44, 0.45, 0.58], "sun": [0, 0, 0], "tint": [1.03, 0.98, 1.05], "rays": 0, "fog": 0.5, "darkness": 0.55, "saturation": 0.96, "contrast": 1.02}},
+    {"hour": 6.6, "mood": {"ambient": [0.38, 0.46, 0.55], "sun": [0.63, 0.38, 0.2], "tint": [1.05, 0.99, 0.95], "rays": 1.1, "fog": 0.75, "darkness": 0.15, "saturation": 1.08, "contrast": 1.06}},
+    {"hour": 9, "mood": {"ambient": [0.36, 0.5, 0.54], "sun": [0.69, 0.52, 0.27], "tint": [1.03, 1.01, 0.95], "rays": 1, "fog": 0.5, "darkness": 0, "saturation": 1.1, "contrast": 1.08}},
+    {"hour": 13, "mood": {"ambient": [0.44, 0.55, 0.59], "sun": [0.61, 0.52, 0.35], "tint": [1.01, 1.01, 0.98], "rays": 0.6, "fog": 0.25, "darkness": 0, "saturation": 1.08, "contrast": 1.06}},
+    {"hour": 17, "mood": {"ambient": [0.38, 0.48, 0.54], "sun": [0.71, 0.48, 0.24], "tint": [1.04, 1.0, 0.93], "rays": 1, "fog": 0.45, "darkness": 0, "saturation": 1.1, "contrast": 1.08}},
+    {"hour": 19.4, "mood": {"ambient": [0.37, 0.4, 0.53], "sun": [0.69, 0.32, 0.16], "tint": [1.07, 0.97, 0.94], "rays": 1.1, "fog": 0.6, "darkness": 0.3, "saturation": 1.1, "contrast": 1.06}},
+    {"hour": 20.5, "mood": {"ambient": [0.38, 0.38, 0.56], "sun": [0, 0, 0], "tint": [1.01, 0.97, 1.07], "rays": 0, "fog": 0.4, "darkness": 0.7, "saturation": 0.97, "contrast": 1.03}},
+    {"hour": 21.6, "mood": {"ambient": [0.23, 0.31, 0.51], "sun": [0.14, 0.21, 0.32], "tint": [0.93, 1.0, 1.11], "rays": 0.1, "fog": 0.25, "darkness": 1, "saturation": 0.9, "contrast": 1.04}}
+  ],
+  "places": {
+    "forest": {"ambient": [0.24, 0.36, 0.38], "sun": [0.5, 0.46, 0.26], "tint": [1.0, 1.03, 0.95], "rays": 0.8, "fog": 0.7, "darkness": 0.75, "saturation": 1.02, "contrast": 1.08},
+    "cave": {"ambient": [0.2, 0.23, 0.32], "sun": [0.06, 0.08, 0.12], "tint": [0.97, 0.99, 1.08], "rays": 0, "fog": 0.2, "darkness": 1, "saturation": 0.85, "contrast": 1.08},
+    "desert": {"ambient": [0.46, 0.36, 0.3], "sun": [0.52, 0.36, 0.17], "tint": [1.09, 1.0, 0.86], "rays": 0.5, "fog": 0.6, "darkness": 0.6, "saturation": 0.95, "contrast": 1.05},
+    "ice": {"ambient": [0.33, 0.45, 0.6], "sun": [0.22, 0.32, 0.42], "tint": [0.92, 1.02, 1.13], "rays": 0.4, "fog": 0.8, "darkness": 0.7, "saturation": 0.75, "contrast": 1.05},
+    "volcano": {"ambient": [0.36, 0.19, 0.18], "sun": [0.38, 0.13, 0.06], "tint": [1.15, 0.93, 0.85], "rays": 0.3, "fog": 0.7, "darkness": 0.9, "saturation": 1.02, "contrast": 1.12},
+    "shadow": {"ambient": [0.24, 0.17, 0.37], "sun": [0.16, 0.07, 0.28], "tint": [1.03, 0.91, 1.15], "rays": 0.35, "fog": 0.9, "darkness": 1, "saturation": 0.72, "contrast": 1.1}
+  }
+}

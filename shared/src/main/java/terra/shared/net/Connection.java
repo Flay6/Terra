@@ -1,8 +1,8 @@
 package terra.shared.net;
 
 /**
- * Eine Seite einer Verbindung. Aufrufe blockieren nie. Im Singleplayer steckt dahinter eine
- * Warteschlange im Speicher, ab Meilenstein 2 zusätzlich das Netzwerk.
+ * Eine Seite einer Verbindung. Aufrufe blockieren nie. Dahinter steckt eine Warteschlange im
+ * Speicher ({@link MemoryConnection}) oder das Netzwerk ({@link NetworkConnection}).
  */
 public interface Connection {
     enum Delivery {
@@ -10,6 +10,18 @@ public interface Connection {
         RELIABLE,
         /** Darf verloren gehen: Eingaben, Zustandsupdates. */
         UNRELIABLE
+    }
+
+    /** Weg der unzuverlässigen Nachrichten. */
+    enum Path {
+        LOCAL,
+        UDP,
+        /** UDP kommt nicht durch, alles läuft über TCP. */
+        TCP
+    }
+
+    /** Angaben zur Verbindungsqualität. */
+    record Link(Path path, int pingMillis) {
     }
 
     void send(byte[] message, Delivery delivery);
@@ -20,4 +32,6 @@ public interface Connection {
     boolean isOpen();
 
     void close();
+
+    Link link();
 }

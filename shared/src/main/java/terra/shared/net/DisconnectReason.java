@@ -6,5 +6,8 @@ public enum DisconnectReason {
     INVALID_MESSAGE,
     SERVER_CLOSED,
     SERVER_ERROR,
-    SERVER_FULL
+    SERVER_FULL,
+    WRONG_DATA,
+    TOO_MANY_MESSAGES,
+    LOGIN_TIMEOUT
 }

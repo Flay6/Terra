@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +24,7 @@ import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.ProtocolException;
 import terra.shared.world.TestMapGenerator;
+import terra.shared.world.TileMap;
 
 class GameServerTest {
     private static final GameData DATA = GameData.load();
@@ -39,7 +42,7 @@ class GameServerTest {
     @Test
     void rejectsWrongVersionWithReason() throws ProtocolException {
         Connection client = connect();
-        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION + 1));
+        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION + 1, 0, "x"));
         server.tick();
         assertDisconnected(client, DisconnectReason.WRONG_VERSION);
     }
@@ -47,17 +50,17 @@ class GameServerTest {
     @Test
     void rejectsInputBeforeHelloDoubleHelloAndGarbage() throws ProtocolException {
         Connection early = connect();
-        send(early, new Message.Input(1, 0));
+        send(early, inputs(1, 0));
         server.tick();
         assertDisconnected(early, DisconnectReason.INVALID_MESSAGE);
 
         Connection twice = join();
-        send(twice, new Message.Hello(MessageCodec.PROTOCOL_VERSION));
+        send(twice, hello("Anna"));
         server.tick();
         assertDisconnected(twice, DisconnectReason.INVALID_MESSAGE);
 
         Connection garbage = join();
-        garbage.send(new byte[] {2, 0, 0, 0, 1, 127}, Delivery.UNRELIABLE);
+        garbage.send(new byte[] {2, 0, 0, 0, 0, 1, 0, 0, 0, 1, 127}, Delivery.UNRELIABLE);
         server.tick();
         assertDisconnected(garbage, DisconnectReason.INVALID_MESSAGE);
     }
@@ -75,13 +78,13 @@ class GameServerTest {
         Connection client = join();
         PlayerState start = ((Message.Welcome) receive(client).getFirst()).state();
         for (int sequence = 1; sequence <= 10; sequence++) {
-            send(client, new Message.Input(sequence, InputButtons.RIGHT));
+            send(client, inputs(sequence, InputButtons.RIGHT));
             server.tick();
         }
         server.tick();
         Message.Snapshot snapshot = lastSnapshot(client);
         assertEquals(10, snapshot.lastInputSequence());
-        assertEquals(start.x() + 10 * DATA.player().speed() / 60, snapshot.players().getFirst().state().x(), 0.01f);
+        assertEquals(start.x() + 10 * DATA.player().speed() / 60, state(snapshot).x(), 0.01f);
     }
 
     @Test
@@ -89,14 +92,14 @@ class GameServerTest {
         Connection client = join();
         PlayerState start = ((Message.Welcome) receive(client).getFirst()).state();
         int sequence = 1;
-        int ticks = 40;
+        int ticks = 60;
         for (int tick = 0; tick < ticks; tick++) {
-            for (int i = 0; i < 10; i++) {
-                send(client, new Message.Input(sequence++, InputButtons.RIGHT));
+            for (int i = 0; i < 4; i++) {
+                send(client, inputs(sequence++, InputButtons.RIGHT));
             }
             server.tick();
         }
-        float distance = lastSnapshot(client).players().getFirst().state().x() - start.x();
+        float distance = state(lastSnapshot(client)).x() - start.x();
         float allowed = (ticks + 1) * DATA.player().speed() / 60;
         assertTrue(distance > 0 && distance <= allowed + 0.01f, distance + " statt höchstens " + allowed);
     }
@@ -106,24 +109,108 @@ class GameServerTest {
         Connection client = join();
         PlayerState start = ((Message.Welcome) receive(client).getFirst()).state();
         for (int i = 0; i < 10; i++) {
-            send(client, new Message.Input(1, InputButtons.RIGHT));
+            send(client, inputs(1, InputButtons.RIGHT));
             server.tick();
         }
         server.tick();
         assertEquals(start.x() + DATA.player().speed() / 60,
-                lastSnapshot(client).players().getFirst().state().x(), 0.001f);
+                state(lastSnapshot(client)).x(), 0.001f);
     }
 
     @Test
-    void closedClientDisappearsFromSnapshots() throws ProtocolException {
+    void floodingMessagesDisconnects() throws ProtocolException {
+        Connection client = join();
+        for (int tick = 0; tick < 60 && client.isOpen(); tick++) {
+            for (int i = 0; i < 30; i++) {
+                send(client, inputs(1, 0));
+            }
+            server.tick();
+        }
+        assertDisconnected(client, DisconnectReason.TOO_MANY_MESSAGES);
+    }
+
+    @Test
+    void silentConnectionIsClosed() throws ProtocolException {
+        Connection client = connect();
+        for (int tick = 0; tick < GameServer.LOGIN_TIMEOUT_TICKS + 10; tick++) {
+            server.tick();
+        }
+        assertDisconnected(client, DisconnectReason.LOGIN_TIMEOUT);
+    }
+
+    @Test
+    void differentGameDataIsRejected() throws ProtocolException {
+        Connection client = connect();
+        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION, DATA.checksum() + 1, "Anna"));
+        server.tick();
+        assertDisconnected(client, DisconnectReason.WRONG_DATA);
+    }
+
+    @Test
+    void everyoneLearnsAboutJoiningAndLeaving() throws ProtocolException {
+        Connection first = join("Anna");
+        assertTrue(receive(first).contains(new Message.PlayerJoined(1, 0, "Anna")));
+        Connection second = join("Anna");
+        Message.PlayerJoined joined = new Message.PlayerJoined(2, 1, "Anna-2");
+        assertTrue(receive(first).contains(joined));
+        assertTrue(receive(second).containsAll(List.of(new Message.PlayerJoined(1, 0, "Anna"), joined)));
+        first.close();
+        server.tick();
+        assertTrue(receive(second).contains(new Message.PlayerLeft(1)));
+        join("Ben");
+        assertTrue(receive(second).contains(new Message.PlayerJoined(3, 0, "Ben")));
+    }
+
+    @Test
+    void playersStartOnDifferentFreeSpots() throws ProtocolException {
+        for (int seed = 0; seed < 50; seed++) {
+            TileMap map = TestMapGenerator.generate(seed);
+            GameServer other = new GameServer(seed, DATA);
+            Set<PlayerState> spots = new HashSet<>();
+            for (int i = 0; i < MessageCodec.MAX_PLAYERS; i++) {
+                MemoryConnection.Pair pair = MemoryConnection.createPair();
+                other.accept(pair.server());
+                send(pair.client(), hello("Anna"));
+                other.tick();
+                PlayerState state = ((Message.Welcome) receive(pair.client()).getFirst()).state();
+                assertTrue(spots.add(state));
+                assertFalse(map.isSolid((int) state.x() / 16, (int) state.y() / 16));
+            }
+        }
+    }
+
+    @Test
+    void snapshotsContainOnlyChangesSinceConfirmation() throws ProtocolException {
         Connection first = join();
         Connection second = join();
         server.tick();
-        assertEquals(2, lastSnapshot(first).players().size());
+        Message.Snapshot full = lastSnapshot(first);
+        assertEquals(0, full.baseTick());
+        assertEquals(2, full.changed().size());
+
+        send(first, new Message.Inputs(full.tick(), List.of(new Message.Input(1, 0))));
+        server.tick();
+        server.tick();
+        Message.Snapshot unchanged = lastSnapshot(first);
+        assertEquals(full.tick(), unchanged.baseTick());
+        assertTrue(unchanged.changed().isEmpty() && unchanged.removed().isEmpty());
+
         second.close();
         server.tick();
         server.tick();
-        assertEquals(1, lastSnapshot(first).players().size());
+        assertEquals(List.of(2), lastSnapshot(first).removed());
+
+        // Eine erfundene Bestätigung darf nichts ändern, eine veraltete führt zum vollständigen Stand.
+        send(first, new Message.Inputs(1_000_000, List.of(new Message.Input(2, 0))));
+        for (int tick = 0; tick < 200; tick++) {
+            server.tick();
+            receive(first);
+        }
+        server.tick();
+        server.tick();
+        Message.Snapshot late = lastSnapshot(first);
+        assertEquals(0, late.baseTick());
+        assertEquals(1, late.changed().size());
     }
 
     @Test
@@ -140,10 +227,28 @@ class GameServerTest {
     }
 
     private Connection join() {
+        return join("Anna");
+    }
+
+    private Connection join(String name) {
         Connection client = connect();
-        send(client, new Message.Hello(MessageCodec.PROTOCOL_VERSION));
+        send(client, hello(name));
         server.tick();
         return client;
+    }
+
+    private static Message.Hello hello(String name) {
+        return new Message.Hello(MessageCodec.PROTOCOL_VERSION, DATA.checksum(), name);
+    }
+
+    private static Message.Inputs inputs(int sequence, int buttons) {
+        return new Message.Inputs(0, List.of(new Message.Input(sequence, buttons)));
+    }
+
+    /** Einzige Figur eines vollständigen Updates. */
+    private static PlayerState state(Message.Snapshot snapshot) {
+        assertEquals(0, snapshot.baseTick());
+        return snapshot.changed().getFirst().state();
     }
 
     private static void send(Connection client, Message.FromClient message) {

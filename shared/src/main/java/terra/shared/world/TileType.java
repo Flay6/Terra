@@ -6,7 +6,8 @@ public enum TileType {
     WATER(2, true),
     ROCK(3, true),
     BUSH(4, true),
-    TREE(5, true);
+    TREE(5, true),
+    TORCH(6, true);
 
     private static final TileType[] BY_ID = new TileType[values().length];
 
