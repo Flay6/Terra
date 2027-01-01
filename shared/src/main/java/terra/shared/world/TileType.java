@@ -33,6 +33,11 @@ public enum TileType {
         return solid;
     }
 
+    /** Über Wasser fliegen Geschosse hinweg. */
+    public boolean blocksShots() {
+        return solid && this != WATER;
+    }
+
     static TileType byId(byte id) {
         return BY_ID[id];
     }

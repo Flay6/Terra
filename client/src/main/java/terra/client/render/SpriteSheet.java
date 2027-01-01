@@ -1,5 +1,7 @@
 package terra.client.render;
 
+import terra.shared.data.DataException;
+
 /** Alle Bilddateien unter assets/sprites mit ihren Maßen. Spalten sind Varianten oder Animationsphasen. */
 public enum SpriteSheet {
     OAK("tree_oak", 96, 128, 3, 1),
@@ -35,7 +37,22 @@ public enum SpriteSheet {
     GROUND_FOREST("ground_forest", 256, 256, 1, 1),
     GROUND_EARTH("ground_earth", 256, 256, 1, 1),
     GROUND_SHORE("ground_shore", 256, 256, 1, 1),
-    GROUND_WATER("ground_water", 256, 256, 1, 1);
+    GROUND_WATER("ground_water", 256, 256, 1, 1),
+    /** Gegner. Zeilen: links, rechts. Spalten: 4 Laufphasen, Ausholen, Zuschlagen. */
+    THORNLING("enemy_thornling", 32, 32, 6, 2),
+    SPORELING("enemy_sporeling", 32, 32, 6, 2),
+    /** Waffen zeigen nach rechts, der Griff liegt links. */
+    SWORD("weapon_sword", 22, 9, 1, 1),
+    BOW("weapon_bow", 14, 24, 1, 1),
+    STAFF("weapon_staff", 24, 9, 1, 1),
+    /** Geschosse fliegen nach rechts. */
+    ARROW("shot_arrow", 16, 5, 1, 1),
+    POWER_ARROW("shot_power_arrow", 26, 9, 2, 1),
+    SPARK("shot_spark", 12, 12, 3, 1),
+    FIREBALL("shot_fireball", 22, 18, 3, 1),
+    SPORE("shot_spore", 14, 14, 3, 1),
+    /** Schwerthieb nach rechts, die Mitte ist die Figur. */
+    SLASH("slash", 80, 80, 4, 1);
 
     private final String name;
     private final int frameWidth;
@@ -49,6 +66,16 @@ public enum SpriteSheet {
         this.frameHeight = frameHeight;
         this.columns = columns;
         this.rows = rows;
+    }
+
+    /** Bild zu einem Namen ohne Endung, zum Beispiel {@code enemy_thornling}. */
+    public static SpriteSheet named(String name) {
+        for (SpriteSheet sheet : values()) {
+            if (sheet.name.equals(name)) {
+                return sheet;
+            }
+        }
+        throw new DataException("Zu " + name + " gibt es kein Bild in SpriteSheet");
     }
 
     public String fileName() {
@@ -81,6 +108,6 @@ public enum SpriteSheet {
 
     /** Bodenflächen werden in die Karte eingerechnet, alles andere kommt in den Texturatlas. */
     boolean isGround() {
-        return ordinal() >= GROUND_GRASS.ordinal();
+        return ordinal() >= GROUND_GRASS.ordinal() && ordinal() <= GROUND_WATER.ordinal();
     }
 }

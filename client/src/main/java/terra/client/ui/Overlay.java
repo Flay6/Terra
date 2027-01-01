@@ -15,6 +15,7 @@ public final class Overlay implements Disposable {
     private static final int MARGIN = 6;
     private static final int LINE_HEIGHT = 16;
     private static final int NAME_WIDTH = 200;
+    private static final int LOWER_TOP = 118;
 
     private static final Color PANEL = new Color(0.04f, 0.1f, 0.11f, 0.78f);
 
@@ -35,8 +36,10 @@ public final class Overlay implements Disposable {
         }
     }
 
-    public void drawBottom(Batch batch, String line) {
-        draw(batch, line, 0, MARGIN + LINE_HEIGHT, Align.center);
+    public void drawBottom(Batch batch, String... lines) {
+        for (int i = 0; i < lines.length; i++) {
+            draw(batch, lines[i], 0, MARGIN + LINE_HEIGHT * (lines.length - i), Align.center);
+        }
     }
 
     public void drawCenter(Batch batch, String... lines) {
@@ -58,6 +61,36 @@ public final class Overlay implements Disposable {
         batch.setColor(Color.WHITE);
     }
 
+    public void fill(Batch batch, int x, int y, int width, int height, Color color) {
+        batch.setColor(color);
+        batch.draw(dot, x, y, width, height);
+        batch.setColor(Color.WHITE);
+    }
+
+    /** Farbiger Rand um das ganze Bild, nach innen in Stufen schwächer. */
+    public void drawFrame(Batch batch, int thickness, Color color) {
+        for (int i = 0; i < thickness; i++) {
+            batch.setColor(color.r, color.g, color.b, color.a * (1 - (float) i / thickness));
+            batch.draw(dot, i, i, PixelViewport.WIDTH - 2 * i, 1);
+            batch.draw(dot, i, PixelViewport.HEIGHT - 1 - i, PixelViewport.WIDTH - 2 * i, 1);
+            batch.draw(dot, i, i + 1, 1, PixelViewport.HEIGHT - 2 * i - 2);
+            batch.draw(dot, PixelViewport.WIDTH - 1 - i, i + 1, 1, PixelViewport.HEIGHT - 2 * i - 2);
+        }
+        batch.setColor(Color.WHITE);
+    }
+
+    /** Zentrierte Zeilen im unteren Drittel, damit die eigene Figur sichtbar bleibt. */
+    public void drawLower(Batch batch, String... lines) {
+        for (int i = 0; i < lines.length; i++) {
+            draw(batch, lines[i], 0, LOWER_TOP - i * LINE_HEIGHT, Align.center);
+        }
+    }
+
+    /** Schadenszahl, {@code x} ist die Mitte. */
+    public void drawNumber(Batch batch, String text, int x, int y, Color color) {
+        draw(batch, text, x - NAME_WIDTH / 2, y, NAME_WIDTH, Align.center, color);
+    }
+
     /** Linksbündiger Text, {@code y} ist die Oberkante. */
     public void drawText(Batch batch, String text, int x, int y, Color color) {
         draw(batch, text, x, y, PixelViewport.WIDTH - x, Align.left, color);
@@ -73,7 +106,7 @@ public final class Overlay implements Disposable {
     }
 
     private void draw(Batch batch, String text, int x, int y, int width, int align, Color color) {
-        font.setColor(Color.BLACK);
+        font.setColor(0, 0, 0, color.a);
         font.draw(batch, text, x + 1, y - 1, width, align, false);
         font.setColor(color);
         font.draw(batch, text, x, y, width, align, false);

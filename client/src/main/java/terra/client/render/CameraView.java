@@ -11,6 +11,11 @@ public record CameraView(int left, int bottom) {
                 axis(targetY, PixelViewport.HEIGHT, mapHeight));
     }
 
+    /** Für das Kamerawackeln verschoben, der Rand der Karte bleibt außerhalb des Bildes. */
+    public CameraView shifted(int dx, int dy, int mapWidth, int mapHeight) {
+        return follow(left + dx + PixelViewport.WIDTH / 2, bottom + dy + PixelViewport.HEIGHT / 2, mapWidth, mapHeight);
+    }
+
     private static int axis(int target, int view, int map) {
         if (map <= view) {
             return (map - view) / 2;

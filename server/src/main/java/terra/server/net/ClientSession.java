@@ -1,14 +1,13 @@
 package terra.server.net;
 
-import java.util.Map;
 import java.util.TreeMap;
 
 import terra.server.entity.ServerPlayer;
-import terra.shared.entity.PlayerState;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
 import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
+import terra.shared.net.WorldState;
 
 /** Verbindung eines Clients aus Sicht des Servers. Der Spieler fehlt bis zur Anmeldung. */
 public final class ClientSession {
@@ -20,7 +19,7 @@ public final class ClientSession {
 
     private final Connection connection;
     private final int connectedTick;
-    private final TreeMap<Integer, Map<Integer, PlayerState>> sentSnapshots = new TreeMap<>();
+    private final TreeMap<Integer, WorldState> sentSnapshots = new TreeMap<>();
     private int confirmedSnapshot;
     private int messageBudget = MAX_MESSAGE_BUDGET;
     private ServerPlayer player;
@@ -64,12 +63,12 @@ public final class ClientSession {
     }
 
     /** Sendet nur die Unterschiede zum letzten bestätigten Stand. */
-    public void sendSnapshot(int tick, Map<Integer, PlayerState> players) {
+    public void sendSnapshot(int tick, WorldState world) {
         sentSnapshots.headMap(tick - SNAPSHOT_HISTORY_TICKS).clear();
-        Map<Integer, PlayerState> base = sentSnapshots.get(confirmedSnapshot);
-        send(Message.Snapshot.between(base == null ? 0 : confirmedSnapshot, base == null ? Map.of() : base,
-                tick, players, player.lastProcessedSequence()));
-        sentSnapshots.put(tick, players);
+        WorldState base = sentSnapshots.get(confirmedSnapshot);
+        send(Message.Snapshot.between(base == null ? 0 : confirmedSnapshot, base == null ? WorldState.EMPTY : base,
+                tick, world, player.lastProcessedSequence()));
+        sentSnapshots.put(tick, world);
     }
 
     public void send(Message.FromServer message) {

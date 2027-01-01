@@ -15,6 +15,15 @@ class PixelViewportTest {
     }
 
     @Test
+    void mousePointsToImagePixelDespiteBlackBars() {
+        PixelViewport viewport = PixelViewport.fit(1920, 1200);
+        assertEquals(0, viewport.imageX(0));
+        assertEquals(320, viewport.imageX(960));
+        assertEquals(359, Math.floor(viewport.imageY(60, 1200)));
+        assertEquals(0, Math.floor(viewport.imageY(1139, 1200)));
+    }
+
+    @Test
     void cameraFollowsAndStaysInsideMap() {
         assertEquals(new CameraView(480, 320), CameraView.follow(800, 500, 1536, 1024));
         assertEquals(new CameraView(0, 0), CameraView.follow(10, 10, 1536, 1024));

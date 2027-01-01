@@ -20,6 +20,7 @@ import terra.shared.core.GameConstants;
 import terra.shared.core.SplitMix64;
 import terra.shared.data.GameData;
 import terra.shared.entity.InputButtons;
+import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
 import terra.shared.net.Connection;
 import terra.shared.net.MemoryConnection;
@@ -30,7 +31,7 @@ import terra.shared.net.SimulatedConnection.Conditions;
 
 /** Ein Server mit vier simulierten Clients. */
 class CoopTest {
-    private static final GameData DATA = GameData.load();
+    private static final GameData DATA = TestData.PEACEFUL;
     private static final int CLIENTS = 4;
     private static final float STEP = DATA.player().speed() / GameConstants.TICKS_PER_SECOND;
 
@@ -63,7 +64,7 @@ class CoopTest {
             }
             for (int tick = 0; tick < 180; tick++) {
                 for (int i = 0; i < CLIENTS; i++) {
-                    clients.get(i).tick(tick < 120 ? 1 << i : 0);
+                    clients.get(i).tick(PlayerInput.keys(tick < 120 ? 1 << i : 0));
                 }
                 Thread.sleep(16);
             }
@@ -75,13 +76,13 @@ class CoopTest {
             }
             GameClient fifth = new GameClient(NetworkClient.connect(address), DATA, "Test");
             for (int tick = 0; tick < 300 && fifth.status() == Status.CONNECTING; tick++) {
-                fifth.tick(0);
+                fifth.tick(PlayerInput.NONE);
                 Thread.sleep(16);
             }
             assertEquals(Failure.SERVER_FULL, fifth.failure());
         }
         for (int tick = 0; tick < 100; tick++) {
-            clients.forEach(client -> client.tick(0));
+            clients.forEach(client -> client.tick(PlayerInput.NONE));
             Thread.sleep(5);
         }
         clients.forEach(client -> assertEquals(Failure.SERVER_CLOSED, client.failure()));
@@ -110,9 +111,9 @@ class CoopTest {
             nanos += GameConstants.TICK_NANOS;
             for (int i = 0; i < CLIENTS; i++) {
                 if (tick % 40 == i * 10) {
-                    buttons[i] = tick < ticks ? random.nextInt(InputButtons.ALL + 1) : 0;
+                    buttons[i] = tick < ticks ? random.nextInt(InputButtons.MOVEMENT + 1) : 0;
                 }
-                clients.get(i).tick(buttons[i]);
+                clients.get(i).tick(PlayerInput.keys(buttons[i]));
             }
             server.tick();
             for (RemotePlayer other : clients.getFirst().others(0)) {

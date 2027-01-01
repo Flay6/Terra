@@ -4,8 +4,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.zip.CRC32;
 
@@ -13,19 +16,56 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 
 /** Alle aus JSON geladenen und geprüften Spielinhalte. */
-public record GameData(PlayerConfig player, WorldConfig world) {
-    public static GameData load() {
-        return new GameData(open("/data/player.json", GameData::readPlayer),
-                open("/data/world.json", GameData::readWorld));
+public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig> weapons,
+                       List<ProjectileConfig> projectiles, List<EnemyConfig> enemies, BalancingConfig balancing) {
+    /** Nummern von Waffen, Geschossen und Gegnern müssen im Netzwerkformat in ein Byte passen. */
+    private static final int MAX_LIST_SIZE = 127;
+
+    public GameData {
+        weapons = List.copyOf(weapons);
+        projectiles = List.copyOf(projectiles);
+        enemies = List.copyOf(enemies);
+        requireUnique("weapons.json", weapons.stream().map(WeaponConfig::id).toList());
+        requireUnique("projectiles.json", projectiles.stream().map(ProjectileConfig::id).toList());
+        requireUnique("enemies.json", enemies.stream().map(EnemyConfig::id).toList());
+        for (WeaponConfig weapon : weapons) {
+            weapon.validate(player);
+            requireProjectile(projectiles, weapon.attack().projectile());
+            requireProjectile(projectiles, weapon.special().projectile());
+        }
+        for (EnemyConfig enemy : enemies) {
+            requireProjectile(projectiles, enemy.projectile());
+        }
     }
 
-    /** Vergleichswert über alle Werte. Unterschiedliche Daten würden Vorhersage und Server auseinanderlaufen lassen. */
+    public static GameData load() {
+        return new GameData(open("/data/player.json", GameData::readPlayer),
+                open("/data/world.json", GameData::readWorld),
+                open("/data/weapons.json", reader ->
+                        listOf("weapons.json", parse(reader, "weapons.json", WeaponConfig[].class))),
+                open("/data/projectiles.json", GameData::readProjectiles),
+                open("/data/enemies.json", GameData::readEnemies),
+                open("/data/balancing.json", GameData::readBalancing));
+    }
+
+    /**
+     * Vergleichswert über alle Werte. Unterschiedliche Daten würden Vorhersage und Server auseinanderlaufen
+     * lassen. Die Textform eines Records enthält immer alle Felder, auch künftige.
+     */
     public int checksum() {
         CRC32 crc = new CRC32();
-        crc.update(ByteBuffer.allocate(20)
-                .putFloat(player.speed()).putFloat(player.hitboxWidth()).putFloat(player.hitboxHeight())
-                .putFloat(world.dayMinutes()).putFloat(world.startHour()).flip());
+        crc.update(toString().getBytes(StandardCharsets.UTF_8));
         return (int) crc.getValue();
+    }
+
+    /** Nummer eines Geschosses zu seiner Kennung. */
+    public int projectileIndex(String id) {
+        for (int i = 0; i < projectiles.size(); i++) {
+            if (projectiles.get(i).id().equals(id)) {
+                return i;
+            }
+        }
+        throw new DataException("Unbekanntes Geschoss: " + id);
     }
 
     static PlayerConfig readPlayer(Reader reader) {
@@ -40,10 +80,55 @@ public record GameData(PlayerConfig player, WorldConfig world) {
         return config;
     }
 
+    static List<ProjectileConfig> readProjectiles(Reader reader) {
+        List<ProjectileConfig> configs = listOf("projectiles.json", parse(reader, "projectiles.json",
+                ProjectileConfig[].class));
+        configs.forEach(ProjectileConfig::validate);
+        return configs;
+    }
+
+    static List<EnemyConfig> readEnemies(Reader reader) {
+        List<EnemyConfig> configs = listOf("enemies.json", parse(reader, "enemies.json", EnemyConfig[].class));
+        configs.forEach(EnemyConfig::validate);
+        return configs;
+    }
+
+    static BalancingConfig readBalancing(Reader reader) {
+        BalancingConfig config = parse(reader, "balancing.json", BalancingConfig.class);
+        config.validate();
+        return config;
+    }
+
     static void requireInRange(String name, float value, float min, float max) {
         if (!(value >= min && value <= max)) {
             throw new DataException(name + " muss zwischen " + min + " und " + max + " liegen, ist aber " + value);
         }
+    }
+
+    static void requirePresent(String name, Object value) {
+        if (value == null) {
+            throw new DataException(name + " fehlt oder ist unbekannt");
+        }
+    }
+
+    private static void requireUnique(String file, List<String> ids) {
+        Set<String> unique = new HashSet<>(ids);
+        if (ids.isEmpty() || ids.size() > MAX_LIST_SIZE || unique.size() != ids.size()) {
+            throw new DataException(file + " braucht 1 bis " + MAX_LIST_SIZE + " Einträge mit verschiedenen Kennungen");
+        }
+    }
+
+    private static void requireProjectile(List<ProjectileConfig> projectiles, String id) {
+        if (id != null && projectiles.stream().noneMatch(projectile -> projectile.id().equals(id))) {
+            throw new DataException("projectiles.json: " + id + " fehlt");
+        }
+    }
+
+    private static <T> List<T> listOf(String name, T[] values) {
+        if (Arrays.asList(values).contains(null)) {
+            throw new DataException(name + " enthält einen leeren Eintrag");
+        }
+        return List.of(values);
     }
 
     private static <T> T open(String path, Function<Reader, T> parser) {

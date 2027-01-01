@@ -79,6 +79,13 @@ public final class TileMap {
         return !contains(tileX, tileY) || get(tileX, tileY).solid();
     }
 
+    /** Hält diese Stelle in Pixeln ein Geschoss auf? */
+    public boolean blocksShotAt(float x, float y) {
+        int tileX = (int) Math.floor(x / GameConstants.TILE_SIZE);
+        int tileY = (int) Math.floor(y / GameConstants.TILE_SIZE);
+        return !contains(tileX, tileY) || get(tileX, tileY).blocksShots();
+    }
+
     /** Vergleichswert, mit dem der Client prüft, ob er dieselbe Karte erzeugt hat wie der Server. */
     public int checksum() {
         CRC32 crc = new CRC32();

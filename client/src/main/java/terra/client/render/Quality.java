@@ -5,7 +5,7 @@ import java.util.Set;
 
 /** Grafikstufen mit ihren Effekten und dem Anteil der gezeichneten Kleinpflanzen. */
 public enum Quality {
-    LOW(0.45f, EnumSet.of(Effect.WIND, Effect.SHADOWS, Effect.POINT_LIGHTS)),
+    LOW(0.45f, EnumSet.of(Effect.WIND, Effect.SHADOWS, Effect.POINT_LIGHTS, Effect.SCREEN_SHAKE)),
     MEDIUM(0.75f, EnumSet.complementOf(EnumSet.of(Effect.BLOOM))),
     HIGH(1, EnumSet.allOf(Effect.class));
 

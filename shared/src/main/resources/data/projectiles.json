@@ -1,0 +1,7 @@
+[
+  {"id": "arrow", "speed": 340, "range": 330, "radius": 4, "blastRadius": 0, "pierces": false},
+  {"id": "power_arrow", "speed": 430, "range": 420, "radius": 6, "blastRadius": 0, "pierces": true},
+  {"id": "spark", "speed": 230, "range": 190, "radius": 5, "blastRadius": 0, "pierces": false},
+  {"id": "fireball", "speed": 180, "range": 230, "radius": 7, "blastRadius": 44, "pierces": false},
+  {"id": "spore", "speed": 125, "range": 260, "radius": 5, "blastRadius": 0, "pierces": false}
+]

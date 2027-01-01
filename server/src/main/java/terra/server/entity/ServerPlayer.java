@@ -2,6 +2,11 @@ package terra.server.entity;
 
 import java.util.ArrayDeque;
 
+import terra.shared.core.GameConstants;
+import terra.shared.data.PlayerConfig;
+import terra.shared.entity.InputButtons;
+import terra.shared.entity.PlayerAction;
+import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
 import terra.shared.net.Message;
@@ -12,6 +17,11 @@ import terra.shared.net.Message;
  * dürfen in kleinem Umfang nachgeholt werden, schneller laufen kann ein Client damit nicht.
  */
 public final class ServerPlayer {
+    /** Wird aufgerufen, sobald ein Angriff zuschlägt oder schießt. */
+    public interface ReleaseListener {
+        void released(ServerPlayer player, Message.Input input);
+    }
+
     static final int MAX_CATCH_UP_INPUTS = 15;
     static final int MAX_WAITING_INPUTS = 60;
     /** Darüber wird sofort aufgeholt. */
@@ -20,12 +30,20 @@ public final class ServerPlayer {
     static final int BUFFER_CHECK_TICKS = 60;
     /** 1 % Spielraum, falls die Uhr des Clients etwas schneller geht als die des Servers. */
     static final int CLOCK_DRIFT_TICKS = 100;
+    /** Schutz nach dem Aufstehen und am Startpunkt. */
+    private static final int RISE_PROTECTION_TICKS = 90;
 
     private final int id;
     private final int slot;
     private final String name;
     private final ArrayDeque<Message.Input> waiting = new ArrayDeque<>();
+    private final PlayerState start;
     private PlayerState state;
+    private boolean interacting;
+    private int lastHurtTick;
+    private int protectedUntilTick;
+    private int downTicks;
+    private int reviveTicks;
     private int lastReceivedSequence;
     private int lastProcessedSequence;
     private int allowance;
@@ -36,6 +54,7 @@ public final class ServerPlayer {
         this.id = id;
         this.slot = slot;
         this.name = name;
+        this.start = state;
         this.state = state;
     }
 
@@ -72,7 +91,70 @@ public final class ServerPlayer {
         waiting.add(input);
     }
 
-    public void tick(PlayerMovement movement) {
+    /** Hält der Spieler die Taste zum Helfen gedrückt, ohne etwas anderes zu tun? */
+    public boolean isInteracting() {
+        return interacting && state.action() == PlayerAction.NONE;
+    }
+
+    public boolean isProtected(int tick) {
+        return tick < protectedUntilTick;
+    }
+
+    /** Zieht Leben ab und meldet, ob der Spieler dadurch kampfunfähig ist. */
+    public boolean hurt(double damage, int tick, int protectionTicks) {
+        lastHurtTick = tick;
+        protectedUntilTick = tick + protectionTicks;
+        float rest = (float) Math.max(0, state.health() - damage);
+        state = state.withHealth(rest);
+        if (rest > 0) {
+            return false;
+        }
+        downTicks = 0;
+        reviveTicks = 0;
+        state = state.movedTo(state.x(), state.y(), state.facing(), false).acting(PlayerAction.DOWNED, 0, state.aim());
+        return true;
+    }
+
+    public void healSlowly(int tick, PlayerConfig config) {
+        if (state.isDowned() || state.health() >= config.health()
+                || tick - lastHurtTick < GameConstants.ticks(config.recovery().healDelaySeconds())) {
+            return;
+        }
+        float healed = state.health() + config.recovery().healPerSecond() * GameConstants.TICK_SECONDS;
+        state = state.withHealth(Math.min(config.health(), healed));
+    }
+
+    /**
+     * Ein Tick am Boden.
+     *
+     * @param helped ob gerade jemand hilft, sonst beginnt die Wiederbelebung von vorn
+     * @return ob die Zeit zum Wiederbeleben abgelaufen ist
+     */
+    public boolean tickDown(boolean helped, int tick, PlayerConfig config) {
+        PlayerConfig.Recovery recovery = config.recovery();
+        downTicks++;
+        reviveTicks = helped ? reviveTicks + 1 : 0;
+        int needed = GameConstants.ticks(recovery.reviveSeconds());
+        if (reviveTicks >= needed) {
+            standUp(state.withHealth(config.health() * recovery.reviveHealth()), tick);
+            return false;
+        }
+        state = state.acting(PlayerAction.DOWNED, downTicks, state.aim()).withRevival(reviveTicks * 100 / needed);
+        return downTicks >= GameConstants.ticks(recovery.downSeconds());
+    }
+
+    /** Zurück zum Startpunkt, unverletzt und mit der bisherigen Waffe. */
+    public void respawn(int tick) {
+        standUp(start.holding(state.weapon()), tick);
+    }
+
+    private void standUp(PlayerState risen, int tick) {
+        state = risen.acting(PlayerAction.NONE, 0, risen.aim()).withRevival(0);
+        protectedUntilTick = tick + RISE_PROTECTION_TICKS;
+        lastHurtTick = tick;
+    }
+
+    public void tick(PlayerMovement movement, ReleaseListener listener) {
         ticks++;
         allowance = Math.min(allowance + (ticks % CLOCK_DRIFT_TICKS == 0 ? 2 : 1), MAX_CATCH_UP_INPUTS);
         int due = Math.max(1, waiting.size() - MAX_BUFFERED_INPUTS);
@@ -84,8 +166,13 @@ public final class ServerPlayer {
         }
         while (due > 0 && allowance > 0 && !waiting.isEmpty()) {
             Message.Input input = waiting.remove();
-            state = movement.step(state, input.buttons());
+            PlayerInput keys = input.keys();
+            state = movement.step(state, keys);
+            interacting = keys.has(InputButtons.INTERACT);
             lastProcessedSequence = input.sequence();
+            if (movement.isRelease(state)) {
+                listener.released(this, input);
+            }
             allowance--;
             due--;
         }

@@ -1,8 +1,9 @@
 package terra.client.net;
 
 /**
- * Bestimmt, welchen Server-Tick der Client gerade für andere Figuren zeigt. Er liegt etwas in der
- * Vergangenheit, damit trotz Schwankungen und Verlusten fast immer zwei Zustände zum Mischen da sind.
+ * Rechnet eine Zählung des Clients in Server-Ticks um und gleicht Schwankungen der Leitung aus. Für
+ * andere Figuren liegt das Ergebnis mit {@link #DELAY_TICKS} etwas in der Vergangenheit, damit trotz
+ * Verlusten fast immer zwei Zustände zum Mischen da sind.
  */
 final class SnapshotClock {
     /** 100 ms: überbrückt zwei verlorene Updates in Folge. */
@@ -12,8 +13,13 @@ final class SnapshotClock {
     /** Begrenzt das Nachstellen, damit Bewegungen nicht sichtbar schneller oder langsamer werden. */
     private static final double MAX_CHANGE = 0.2;
 
+    private final int delay;
     private boolean started;
     private double offset;
+
+    SnapshotClock(int delay) {
+        this.delay = delay;
+    }
 
     void received(int serverTick, long clientTick) {
         double difference = serverTick - clientTick - offset;
@@ -26,6 +32,6 @@ final class SnapshotClock {
     }
 
     double playbackTick(long clientTick, float alpha) {
-        return clientTick + alpha + offset - DELAY_TICKS;
+        return clientTick + alpha + offset - delay;
     }
 }

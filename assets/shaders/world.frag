@@ -6,7 +6,7 @@ precision highp float;
 uniform sampler2D u_texture;
 uniform vec2 u_texel;
 uniform float u_time;
-uniform vec3 u_figures[4];
+uniform vec3 u_figures[20];
 varying vec2 v_uv;
 varying vec2 v_world;
 varying vec4 v_info;
@@ -24,7 +24,10 @@ float dither(vec2 pixel) {
 float visibility() {
     float mask = floor(v_info.y + 0.5);
     float result = 1.0;
-    for (int i = 0; i < 4; i++) {
+    if (mask < 0.5) {
+        return result;
+    }
+    for (int i = 0; i < 20; i++) {
         if (mod(mask, 2.0) > 0.5) {
             result = min(result, smoothstep(17.0, 36.0, distance(v_world, u_figures[i].xy)));
         }
@@ -45,5 +48,7 @@ void main() {
     if (color.a < 0.5 || visibility() < dither(v_world)) {
         discard;
     }
-    gl_FragColor = vec4(color.rgb * (1.0 + v_info.z), v_info.w);
+    // Ab 2 ist der Wert kein Schimmer, sondern das weiße Aufblitzen nach einem Treffer.
+    vec3 shaded = v_info.z < 1.5 ? color.rgb * (1.0 + v_info.z) : mix(color.rgb, vec3(1.0), v_info.z - 2.0);
+    gl_FragColor = vec4(shaded, v_info.w);
 }

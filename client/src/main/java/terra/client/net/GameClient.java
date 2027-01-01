@@ -5,14 +5,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import terra.shared.data.AttackConfig;
 import terra.shared.data.GameData;
+import terra.shared.entity.EnemyState;
+import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.ProjectileState;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
 import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.ProtocolException;
+import terra.shared.net.WorldState;
 import terra.shared.world.TestMapGenerator;
 import terra.shared.world.TileMap;
 
@@ -42,10 +47,20 @@ public final class GameClient {
     public record RemotePlayer(Message.PlayerJoined info, PlayerState state) {
     }
 
+    /**
+     * Gegner, so wie er jetzt zu zeichnen ist.
+     *
+     * @param actionTicks Dauer der Aktion bis zu dem Moment, in dem die eigene Eingabe beim Server wirkt.
+     *                    Eine Ankündigung läuft dadurch auch bei hohem Ping genau dann ab, wenn es zählt.
+     */
+    public record RemoteEnemy(int id, EnemyState state, float actionTicks) {
+    }
+
     /** Jedes Paket enthält die Eingaben von zwei Ticks neu, dazu alle noch unbestätigten. */
     private static final int INPUT_INTERVAL_TICKS = 2;
     /** So alt darf der Stand höchstens sein, auf den sich ein Zustandsupdate bezieht. */
     private static final int SNAPSHOT_HISTORY_TICKS = 120;
+    private static final int SLOT_UNKNOWN = -2;
 
     private final Connection connection;
     private final GameData data;
@@ -56,24 +71,37 @@ public final class GameClient {
     private TileMap map;
     private Prediction prediction;
     private final Map<Integer, Message.PlayerJoined> players = new TreeMap<>();
-    private final Map<Integer, Interpolation> others = new TreeMap<>();
-    private final TreeMap<Integer, Map<Integer, PlayerState>> snapshots = new TreeMap<>();
-    private final SnapshotClock clock = new SnapshotClock();
+    private final Map<Integer, Interpolation<PlayerState>> others = new TreeMap<>();
+    private final Map<Integer, Interpolation<EnemyState>> enemies = new TreeMap<>();
+    private final Shots shots;
+    private final List<Message.Hit> hits = new ArrayList<>();
+    private final TreeMap<Integer, WorldState> snapshots = new TreeMap<>();
+    private final SnapshotClock clock = new SnapshotClock(SnapshotClock.DELAY_TICKS);
+    /** Server-Tick, in dem eine eigene Eingabe verrechnet wird. */
+    private final SnapshotClock inputClock = new SnapshotClock(0);
+    private PlayerMovement movement;
     private long ticks;
     private int lastServerTick;
 
     public GameClient(Connection connection, GameData data, String name) {
         this.connection = connection;
         this.data = data;
+        this.shots = new Shots(data);
         send(new Message.Hello(MessageCodec.PROTOCOL_VERSION, data.checksum(), name));
     }
 
     /** Verarbeitet empfangene Nachrichten und danach die Eingabe eines Ticks. */
-    public void tick(int buttons) {
+    public void tick(PlayerInput input) {
         ticks++;
         readMessages();
         if (status == Status.PLAYING) {
-            prediction.tick(buttons);
+            int viewTick = (int) Math.max(0, Math.round(clock.playbackTick(ticks, 0)));
+            prediction.tick(input.seenAt(viewTick));
+            if (movement.isRelease(prediction.state())) {
+                shots.release(movement.attackOf(prediction.state()), prediction.state(), prediction.lastSequence());
+            }
+            shots.tick(map, prediction.lastSequence(), inputTick(0), prediction.state(),
+                    movement.isProtected(prediction.state()), enemies(0));
             if (ticks % INPUT_INTERVAL_TICKS == 0) {
                 send(new Message.Inputs(lastServerTick, prediction.unconfirmed()));
             }
@@ -134,6 +162,43 @@ public final class GameClient {
         return result;
     }
 
+    public List<RemoteEnemy> enemies(float alpha) {
+        if (snapshots.isEmpty()) {
+            return List.of();
+        }
+        double tick = clock.playbackTick(ticks, alpha);
+        double now = inputTick(alpha);
+        List<RemoteEnemy> result = new ArrayList<>();
+        snapshots.lastEntry().getValue().enemies().forEach((id, latest) -> {
+            EnemyState place = enemies.get(id).at(tick);
+            result.add(new RemoteEnemy(id, new EnemyState(latest.type(), place.x(), place.y(), latest.aim(),
+                    latest.action(), latest.actionStart(), latest.healthPercent()),
+                    (float) Math.max(0, now - latest.actionStart())));
+        });
+        return result;
+    }
+
+    public List<Shots.Shot> shots(float alpha) {
+        return shots.visible(prediction.lastSequence() - 1 + alpha, inputTick(alpha));
+    }
+
+    /** Treffer seit dem letzten Aufruf. */
+    public List<Message.Hit> drainHits() {
+        List<Message.Hit> result = List.copyOf(hits);
+        hits.clear();
+        return result;
+    }
+
+    /** Einschläge von Geschossen seit dem letzten Aufruf. */
+    public List<Shots.Impact> drainImpacts() {
+        return shots.drainImpacts();
+    }
+
+    /** Laufender Angriff der eigenen oder einer fremden Figur oder {@code null}. */
+    public AttackConfig attackOf(PlayerState state) {
+        return movement.attackOf(state);
+    }
+
     public Connection.Link link() {
         return connection.link();
     }
@@ -141,6 +206,11 @@ public final class GameClient {
     private void send(Message.FromClient message) {
         byte[] bytes = MessageCodec.encode(message);
         connection.send(bytes, MessageCodec.deliveryOf(bytes));
+    }
+
+    /** Server-Tick, in dem die gerade gezeigte eigene Figur beim Server ankommt. */
+    private double inputTick(float alpha) {
+        return inputClock.playbackTick(prediction.lastSequence() - 1, alpha);
     }
 
     private void readMessages() {
@@ -168,6 +238,7 @@ public final class GameClient {
             case Message.Snapshot snapshot -> apply(snapshot);
             case Message.PlayerJoined joined -> players.put(joined.playerId(), joined);
             case Message.PlayerLeft left -> players.remove(left.playerId());
+            case Message.Hit hit -> hits.add(hit);
             case Message.Disconnect disconnect -> fail(toFailure(disconnect.reason()));
         }
     }
@@ -184,32 +255,63 @@ public final class GameClient {
         playerId = welcome.playerId();
         worldSeed = welcome.worldSeed();
         map = generated;
-        prediction = new Prediction(new PlayerMovement(map, data.player()), welcome.state());
+        movement = new PlayerMovement(map, data);
+        requireKnown(welcome.state().weapon(), data.weapons());
+        prediction = new Prediction(movement, welcome.state());
         status = Status.PLAYING;
     }
 
-    private void apply(Message.Snapshot snapshot) {
+    private void apply(Message.Snapshot snapshot) throws ProtocolException {
         // UDP kann die Begrüßung überholen und Updates vertauschen.
         if (status != Status.PLAYING || snapshot.tick() <= lastServerTick) {
             return;
         }
-        Map<Integer, PlayerState> base = snapshot.baseTick() == 0 ? Map.of() : snapshots.get(snapshot.baseTick());
+        WorldState base = snapshot.baseTick() == 0 ? WorldState.EMPTY : snapshots.get(snapshot.baseTick());
         if (base == null) {
             return;
         }
-        Map<Integer, PlayerState> states = snapshot.applyTo(base);
+        WorldState world = snapshot.applyTo(base);
+        requireKnownTypes(world);
+        Map<Integer, PlayerState> states = world.players();
         lastServerTick = snapshot.tick();
-        snapshots.put(snapshot.tick(), states);
+        snapshots.put(snapshot.tick(), world);
         snapshots.headMap(snapshot.tick() - SNAPSHOT_HISTORY_TICKS).clear();
         clock.received(snapshot.tick(), ticks);
+        if (snapshot.lastInputSequence() > 0) {
+            inputClock.received(snapshot.tick(), snapshot.lastInputSequence());
+        }
         others.keySet().retainAll(states.keySet());
         states.forEach((id, state) -> {
             if (id == playerId) {
                 prediction.reconcile(state, snapshot.lastInputSequence());
             } else {
-                others.computeIfAbsent(id, key -> new Interpolation()).add(snapshot.tick(), state);
+                others.computeIfAbsent(id, key -> new Interpolation<>()).add(snapshot.tick(), state);
             }
         });
+        enemies.keySet().retainAll(world.enemies().keySet());
+        world.enemies().forEach((id, state) ->
+                enemies.computeIfAbsent(id, key -> new Interpolation<>()).add(snapshot.tick(), state));
+        shots.update(world.projectiles(), self() == null ? SLOT_UNKNOWN : self().slot(),
+                prediction.lastSequence() - 1, inputTick(0));
+    }
+
+    /** Nummern außerhalb der Spieldaten würden später beim Zeichnen zum Absturz führen. */
+    private void requireKnownTypes(WorldState world) throws ProtocolException {
+        for (PlayerState state : world.players().values()) {
+            requireKnown(state.weapon(), data.weapons());
+        }
+        for (EnemyState state : world.enemies().values()) {
+            requireKnown(state.type(), data.enemies());
+        }
+        for (ProjectileState state : world.projectiles().values()) {
+            requireKnown(state.type(), data.projectiles());
+        }
+    }
+
+    private static void requireKnown(int index, List<?> values) throws ProtocolException {
+        if (index >= values.size()) {
+            throw new ProtocolException("Unbekannte Nummer: " + index);
+        }
     }
 
     private void fail(Failure reason) {

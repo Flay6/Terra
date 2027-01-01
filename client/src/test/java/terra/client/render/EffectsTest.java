@@ -7,10 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
-import terra.shared.entity.Direction;
+import com.badlogic.gdx.graphics.Color;
 
 /** Wind, Gras, Partikel, Sonnenstand und Grafikstufen ohne Grafikkarte. */
 class EffectsTest {
@@ -32,7 +33,7 @@ class EffectsTest {
     @Test
     void grassBendsAwayFromFigureAndRecovers() {
         Trample trample = new Trample(400, 400);
-        trample.press(List.of(new Figure(200, 200, Direction.DOWN, true, 0, "A")), 1);
+        trample.press(List.of(figure(200, 200)), 1);
         assertTrue(trample.bendAt(207, 200, 1) > 1);
         assertTrue(trample.bendAt(193, 200, 1) < -1);
         assertEquals(0, trample.bendAt(260, 200, 1));
@@ -42,8 +43,8 @@ class EffectsTest {
     @Test
     void trampleAcceptsFiguresAtMapEdge() {
         Trample trample = new Trample(400, 400);
-        trample.press(List.of(new Figure(0, 0, Direction.UP, true, 0, "A"),
-                new Figure(399, 399, Direction.UP, true, 1, "B")), 0);
+        trample.press(List.of(figure(0, 0),
+                figure(399, 399)), 0);
         assertTrue(Math.abs(trample.bendAt(-5, -5, 0)) < 10);
     }
 
@@ -89,5 +90,32 @@ class EffectsTest {
             assertTrue(settings.isOn(effect));
         }
         assertTrue(Quality.LOW.plantDensity() < Quality.MEDIUM.plantDensity());
+    }
+
+    @Test
+    void burstsFadeAndNeverGrowBeyondTheirPool() {
+        Bursts bursts = new Bursts();
+        for (int i = 0; i < 100; i++) {
+            bursts.emit(10, 10, Color.WHITE, 60, 100, 0.5f);
+        }
+        AtomicInteger active = new AtomicInteger();
+        bursts.forEachActive(spark -> active.incrementAndGet());
+        assertEquals(Bursts.CAPACITY, active.get());
+        for (int i = 0; i < 40; i++) {
+            bursts.update(1 / 60f);
+        }
+        bursts.forEachActive(spark -> active.incrementAndGet());
+        assertEquals(Bursts.CAPACITY, active.get());
+    }
+
+    @Test
+    void shakenCameraStaysInsideMap() {
+        CameraView corner = CameraView.follow(0, 0, 2000, 1000);
+        assertEquals(new CameraView(0, 0), corner.shifted(-3, -3, 2000, 1000));
+        assertEquals(new CameraView(103, 98), new CameraView(100, 100).shifted(3, -2, 2000, 1000));
+    }
+
+    private static Figure figure(int x, int y) {
+        return new Figure(x, y, SpriteSheet.PLAYER_1, 0, 0, 0, 0, null);
     }
 }

@@ -38,4 +38,9 @@ public final class SplitMix64 {
     public int nextInt(int min, int max) {
         return min + nextInt(max - min + 1);
     }
+
+    /** Kommazahl von 0 bis unter 1. */
+    public double nextDouble() {
+        return (nextLong() >>> 11) * 0x1.0p-53;
+    }
 }

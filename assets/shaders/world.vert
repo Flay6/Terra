@@ -1,6 +1,6 @@
 attribute vec2 a_position;
 attribute vec2 a_texCoord0;
-// Sprites: Blattunruhe, Spielermaske für Sichtlöcher, Böenschimmer, Höhe über dem Boden.
+// Sprites: Blattunruhe, Figurenmaske für Sichtlöcher, Böenschimmer oder Aufblitzen, Höhe über dem Boden.
 // Schatten: Stärke des Sonnenschattens, Stärke des Kontaktschattens.
 attribute vec4 a_info;
 uniform vec2 u_camera;

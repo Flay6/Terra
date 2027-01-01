@@ -39,6 +39,17 @@ oder ganz durchsichtig. Schatten nicht mitzeichnen, die entstehen im Spiel.
 | `player4.png` | 96x128 | 24x32 | Spieler 4 (Violett): 4 Laufphasen (Spalten), Zeilen: unten, links, rechts, oben |
 | `butterfly.png` | 27x24 | 9x8 | 3 Flügelphasen (Spalten), 3 Farben (Zeilen) |
 | `leaf.png` | 24x12 | 6x6 | 4 Drehphasen (Spalten), 2 Farben (Zeilen) |
+| `enemy_thornling.png` | 192x64 | 32x32 | Dornling: 4 Laufphasen, Ausholen, Zuschlagen (Spalten), Zeilen: links, rechts |
+| `enemy_sporeling.png` | 192x64 | 32x32 | Sporling: 4 Laufphasen, Ausholen, Spucken (Spalten), Zeilen: links, rechts |
+| `weapon_sword.png` | 22x9 | 22x9 | Schwert, zeigt nach rechts |
+| `weapon_bow.png` | 14x24 | 14x24 | Bogen, zielt nach rechts |
+| `weapon_staff.png` | 24x9 | 24x9 | Stab, zeigt nach rechts |
+| `shot_arrow.png` | 16x5 | 16x5 | Pfeil, fliegt nach rechts |
+| `shot_power_arrow.png` | 52x9 | 26x9 | durchschlagender Pfeil, 2 Animationsframes |
+| `shot_spark.png` | 36x12 | 12x12 | Funke des Stabs, 3 Animationsframes |
+| `shot_fireball.png` | 66x18 | 22x18 | Feuerball, 3 Animationsframes |
+| `shot_spore.png` | 42x14 | 14x14 | Spore des Sporlings, 3 Animationsframes |
+| `slash.png` | 320x80 | 80x80 | Hieb nach rechts um die Bildmitte, 4 Animationsframes |
 | `ground_grass.png` | 256x256 | 256x256 | nahtlose Fläche |
 | `ground_meadow.png` | 256x256 | 256x256 | nahtlose Fläche, trockene Wiese |
 | `ground_forest.png` | 256x256 | 256x256 | nahtlose Fläche, Waldboden |

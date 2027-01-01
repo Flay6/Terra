@@ -3,6 +3,7 @@ package terra.client.net;
 import java.util.ArrayDeque;
 import java.util.List;
 
+import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
 import terra.shared.net.Message;
@@ -34,14 +35,14 @@ public final class Prediction {
     }
 
     /** Rechnet einen Tick voraus. */
-    public void tick(int buttons) {
-        Message.Input input = new Message.Input(nextSequence++, buttons);
+    public void tick(PlayerInput keys) {
+        Message.Input input = new Message.Input(nextSequence++, keys);
         if (unconfirmed.size() == MAX_UNCONFIRMED) {
             unconfirmed.remove();
         }
         unconfirmed.add(input);
         previous = current;
-        current = movement.step(current, buttons);
+        current = movement.step(current, keys);
         offsetX = decay(offsetX);
         offsetY = decay(offsetY);
     }
@@ -57,13 +58,14 @@ public final class Prediction {
         }
         PlayerState corrected = confirmed;
         for (Message.Input input : unconfirmed) {
-            corrected = movement.step(corrected, input.buttons());
+            corrected = movement.step(corrected, input.keys());
         }
         float dx = corrected.x() - current.x();
         float dy = corrected.y() - current.y();
         if (dx != 0 || dy != 0) {
             corrections++;
-            previous = new PlayerState(previous.x() + dx, previous.y() + dy, previous.facing(), previous.moving());
+            previous = previous.movedTo(previous.x() + dx, previous.y() + dy,
+                    previous.facing(), previous.moving());
             offsetX -= dx;
             offsetY -= dy;
             if (Math.hypot(offsetX, offsetY) > SNAP_DISTANCE) {
@@ -72,6 +74,11 @@ public final class Prediction {
             }
         }
         current = corrected;
+    }
+
+    /** Nummer der letzten Eingabe, 0 vor der ersten. */
+    public int lastSequence() {
+        return nextSequence - 1;
     }
 
     public PlayerState state() {
