@@ -1,7 +1,12 @@
 package terra.shared.net;
 
 import java.util.List;
+import java.util.UUID;
 
+import terra.shared.base.BaseState;
+import terra.shared.base.BuildingType;
+import terra.shared.base.Resource;
+import terra.shared.base.Resources;
 import terra.shared.entity.EnemyState;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
@@ -18,8 +23,38 @@ public sealed interface Message {
     sealed interface FromServer extends Message {
     }
 
-    /** Erste Nachricht jeder Verbindung. Weicht die Version ab, sind die übrigen Felder leer. */
-    record Hello(int protocolVersion, int dataChecksum, String name) implements FromClient {
+    /**
+     * Erste Nachricht jeder Verbindung. Weicht die Version ab, sind die übrigen Felder leer.
+     *
+     * @param playerKey Kennung, unter der die Welt den Charakter speichert
+     * @param publicKey öffentlicher Schlüssel in der Form von {@link LoginKey}
+     */
+    record Hello(int protocolVersion, int dataChecksum, String name, UUID playerKey, String publicKey)
+            implements FromClient {
+    }
+
+    /** Antwort auf {@link Challenge}: beweist, dass der Client den geheimen Schlüssel zur Kennung hat. */
+    record Login(String signature) implements FromClient {
+    }
+
+    /**
+     * Ausbau eines Gebäudes, nur in seiner Nähe möglich.
+     *
+     * @param level Stufe, die der Spieler gesehen und bestätigt hat. Ein Ausbau durch einen Mitspieler im
+     *              selben Moment kostet darum nicht ungefragt die nächste Stufe.
+     */
+    record Upgrade(BuildingType building, int level) implements FromClient {
+    }
+
+    /** Ein Bündel Rohstoffe beim Händler kaufen oder verkaufen. */
+    record Trade(Resource resource, boolean buy) implements FromClient {
+    }
+
+    /** Einen Trank beim Alchemisten kaufen. */
+    record BuyPotion() implements FromClient {
+    }
+
+    record DrinkPotion() implements FromClient {
     }
 
     /** Eingabe eines Client-Ticks. Die Nummer beginnt bei 1 und steigt immer. */
@@ -47,6 +82,27 @@ public sealed interface Message {
 
     /** Zeigt der Gruppe in der Basis einen Knoten auf der Weltkarte. */
     record PingNode(int node) implements FromClient {
+    }
+
+    /** Zufallswert, den der Client für {@link Login} unterschreibt. Jeder gilt nur einmal. */
+    record Challenge(String nonce) implements FromServer {
+    }
+
+    /** Stand der gemeinsamen Basis. */
+    record BaseStatus(BaseState base) implements FromServer {
+    }
+
+    /** Was nur dem Empfänger gehört. */
+    record Purse(long gold, int potions) implements FromServer {
+        public static final Purse EMPTY = new Purse(0, 0);
+    }
+
+    /** Beute an einer Stelle im Dungeon: Gold für jeden Spieler, Rohstoffe für alle zusammen. */
+    record Loot(float x, float y, long gold, Resources resources) implements FromServer {
+    }
+
+    /** Ergebnis des letzten Speicherns. */
+    record WorldSaved(boolean success) implements FromServer {
     }
 
     /**
@@ -109,9 +165,17 @@ public sealed interface Message {
         }
     }
 
-    /** Auswertung nach einem Dungeon. {@code chests} zählt nur die vom Empfänger geöffneten Truhen. */
-    record DungeonEnded(DungeonResult result, int node, int seconds, int kills, int chests, int allChests)
-            implements FromServer {
+    /**
+     * Auswertung nach einem Dungeon.
+     *
+     * @param chests nur die vom Empfänger geöffneten Truhen
+     * @param gold   Gold, das der Empfänger im Dungeon bekommen hat
+     * @param found  alle gesammelten Rohstoffe der Gruppe
+     * @param stored der Teil davon, der im Lager ankam
+     * @param lost   der Teil, den die Niederlage gekostet hat. Der Rest hatte keinen Platz im Lager.
+     */
+    record DungeonEnded(DungeonResult result, int node, int seconds, int kills, int chests, int allChests, long gold,
+                        Resources found, Resources stored, Resources lost) implements FromServer {
     }
 
     /** Ein Spieler ist im Spiel, auch der Empfänger selbst. {@code slot} (0 bis 3) bestimmt die Farbe. */

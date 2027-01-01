@@ -63,6 +63,12 @@ public enum SpriteSheet {
     RUNE_GLOW("rune_glow", 10, 14, 3, 1),
     PORTAL("portal", 48, 52, 1, 1),
     PORTAL_GLOW("portal_glow", 28, 36, 4, 1),
+    /** Gebäude der Basis. Spalten: Baustelle, dann vier Ausbaustufen. */
+    FORGE("building_forge", 96, 96, 5, 1),
+    ALCHEMIST("building_alchemist", 96, 96, 5, 1),
+    STORAGE("building_storage", 96, 96, 5, 1),
+    TRAINING("building_training", 96, 96, 5, 1),
+    TRADER("building_trader", 96, 96, 5, 1),
     /** Weltkarte. Biome in der Reihenfolge von {@link MapArt#BIOMES}, Knoten in der von NodeType. */
     MAP_TERRAIN("map_terrain", 128, 128, 6, 1),
     MAP_EDGE("map_edge", 32, 128, 6, 1),
@@ -75,7 +81,9 @@ public enum SpriteSheet {
     MAP_SELECTION("map_selection", 30, 30, 1, 1),
     /** Hell, erst das Spiel färbt ihn. */
     MAP_PING("map_ping", 13, 18, 1, 1),
-    MAP_FLAG("map_flag", 13, 18, 1, 1);
+    MAP_FLAG("map_flag", 13, 18, 1, 1),
+    /** Symbole der Anzeigen: Holz, Stein, Erz, Kern, Gold, Trank. */
+    ICONS("icons", 13, 13, 6, 1);
 
     private final String name;
     private final int frameWidth;
@@ -99,6 +107,10 @@ public enum SpriteSheet {
             }
         }
         throw new DataException("Zu " + name + " gibt es kein Bild in SpriteSheet");
+    }
+
+    boolean isBuilding() {
+        return ordinal() >= FORGE.ordinal() && ordinal() <= TRADER.ordinal();
     }
 
     public String fileName() {
@@ -134,7 +146,7 @@ public enum SpriteSheet {
         return ordinal() >= GROUND_GRASS.ordinal() && ordinal() <= GROUND_WATER.ordinal();
     }
 
-    /** Bilder der Weltkarte liegen in einem eigenen Atlas. */
+    /** Weltkarte und Symbole liegen in einem eigenen Atlas. */
     boolean isMap() {
         return ordinal() >= MAP_TERRAIN.ordinal();
     }

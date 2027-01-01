@@ -11,6 +11,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import terra.client.net.GameClient;
+import terra.client.net.Identity;
 import terra.client.net.GameClient.Status;
 import terra.server.core.GameServer;
 import terra.shared.core.GameConstants;
@@ -65,7 +66,7 @@ class CoopFightTest {
             server.accept(pair.server());
             SimulatedConnection connection = new SimulatedConnection(pair.client(), () -> nanos, i);
             connection.setConditions(conditions);
-            GameClient client = new GameClient(connection, DATA, "Test");
+            GameClient client = new GameClient(connection, DATA, "Test", Identity.create());
             clients.add(client);
             bots.add(new DemoPlayer(client, DATA, i));
         }

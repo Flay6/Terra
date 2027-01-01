@@ -7,11 +7,16 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 
-/** Bilder der Weltkarte. Immer in Originalgröße gezeichnet, damit die Pixel bei jedem Maßstab scharf bleiben. */
+import terra.shared.base.Resource;
+
+/** Bilder der Weltkarte und Symbole der Anzeigen. Immer in Originalgröße gezeichnet, damit die Pixel bei jedem Maßstab scharf bleiben. */
 public final class MapArt implements Disposable {
     /** Biome in der Reihenfolge, in der sie in den Bilddateien stehen. */
     public static final List<String> BIOMES = List.of("forest", "cave", "desert", "ice", "volcano", "shadow");
     public static final int EDGE_WIDTH = SpriteSheet.MAP_EDGE.frameWidth();
+    /** Spalten der Symbole, davor stehen die Rohstoffe in der Reihenfolge von {@link Resource}. */
+    public static final int ICON_GOLD = 4;
+    public static final int ICON_POTION = 5;
     private static final int TILE = SpriteSheet.MAP_TERRAIN.frameWidth();
 
     private final SpriteAtlas atlas = SpriteAtlas.ofMap();
@@ -54,6 +59,15 @@ public final class MapArt implements Disposable {
 
     public void drawCentered(Batch batch, SpriteSheet sheet, int column, int row, int x, int y) {
         batch.draw(atlas.get(sheet, column, row), x - sheet.frameWidth() / 2, y - sheet.frameHeight() / 2);
+    }
+
+    public static int iconOf(Resource resource) {
+        return resource.ordinal();
+    }
+
+    /** Symbol für Gold, Tränke oder einen Rohstoff, linke untere Ecke. */
+    public void drawIcon(Batch batch, int icon, int x, int y) {
+        batch.draw(atlas.get(SpriteSheet.ICONS, icon, 0), x, y);
     }
 
     public void drawTinted(Batch batch, SpriteSheet sheet, int x, int y, Color color) {

@@ -9,17 +9,19 @@ import terra.shared.data.GameData;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.PlayerStats;
 import terra.shared.net.Message;
-import terra.shared.world.TestMapGenerator;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.TileMap;
 
 class ServerPlayerTest {
     private static final GameData DATA = GameData.load();
 
-    private final TileMap map = TestMapGenerator.generate(42);
+    private final TileMap map = BaseMapGenerator.generate(42);
     private final PlayerMovement movement = new PlayerMovement(map, DATA);
     private final ServerPlayer player =
-            new ServerPlayer(1, 0, "Anna", PlayerState.spawn(map.spawnX(), map.spawnY(), DATA.player()));
+            new ServerPlayer(1, 0, "Anna", PlayerState.spawn(map.spawnX(), map.spawnY(), DATA.player()),
+                    new PlayerStats(DATA.player().health(), DATA.player().attack(), DATA.player().defense()));
     private int nextInput = 1;
 
     /** Kommen Pakete abwechselnd zu früh und zu spät, muss die Figur trotzdem jeden Tick genau einen Schritt gehen. */

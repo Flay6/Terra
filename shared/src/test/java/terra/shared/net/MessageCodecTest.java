@@ -1,20 +1,27 @@
 package terra.shared.net;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
+import java.security.KeyPair;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
+import terra.shared.base.BaseState;
+import terra.shared.base.BuildingType;
+import terra.shared.base.Resource;
+import terra.shared.base.Resources;
 import terra.shared.core.SplitMix64;
 import terra.shared.entity.Direction;
 import terra.shared.entity.EnemyAction;
@@ -35,8 +42,16 @@ class MessageCodecTest {
             PlayerAction.SPECIAL, 17, 4095, 2, 88.5f, 12.25f, 60, 0);
     private static final EnemyState ENEMY = new EnemyState(1, 1500.125f, 0, 2048, EnemyAction.WINDUP, 123_456, 100);
     private static final ProjectileState SHOT = new ProjectileState(3, 8.5f, 1023.875f, 1, 99, 3, 4711);
+    private static final UUID PLAYER = new UUID(-5, 77);
+    private static final String PUBLIC_KEY = LoginKey.encode(new byte[LoginKey.PUBLIC_KEY_BYTES]);
+    private static final Resources RESOURCES = new Resources(1, Resources.MAX, 0, 12);
     private static final List<Message.FromClient> FROM_CLIENT =
-            List.of(new Message.Hello(MessageCodec.PROTOCOL_VERSION, -9, "Jörg 2"),
+            List.of(new Message.Hello(MessageCodec.PROTOCOL_VERSION, -9, "Jörg 2", PLAYER, PUBLIC_KEY),
+                    new Message.Login(LoginKey.encode(new byte[LoginKey.SIGNATURE_BYTES])),
+                    new Message.Upgrade(BuildingType.TRADER, BuildingType.MAX_LEVEL),
+                    new Message.Trade(Resource.ORE, true),
+                    new Message.BuyPotion(),
+                    new Message.DrinkPotion(),
                     new Message.StartDungeon(NODE),
                     new Message.StartDungeon(LAST_NODE),
                     new Message.PingNode(LAST_NODE),
@@ -47,6 +62,11 @@ class MessageCodecTest {
                             .mapToObj(i -> new Message.Input(1000 + i,
                                     new PlayerInput(i % 256, i * 69, i % 3, 5000 + i))).toList()));
     private static final List<Message.FromServer> FROM_SERVER = List.of(
+            new Message.Challenge(LoginKey.encode(new byte[LoginKey.NONCE_BYTES])),
+            new Message.BaseStatus(new BaseState(List.of(1, 0, 10, 4, 5, 6), RESOURCES)),
+            new Message.Purse(Resources.MAX, 5),
+            new Message.Loot(8.5f, 99, 7, RESOURCES),
+            new Message.WorldSaved(false),
             new Message.Welcome(3, Long.MIN_VALUE, -7),
             new Message.EnterArea(1, 0, -5, STATE),
             new Message.EnterArea(8, 10_000, 5, STATE),
@@ -58,7 +78,8 @@ class MessageCodecTest {
             new Message.NodePinged(2, NODE),
             Message.ReadyCheck.NONE,
             new Message.ReadyCheck(MapNode.idOf(4, 6), 2, 99_999, 0b1010),
-            new Message.DungeonEnded(DungeonResult.ABANDONED, MapNode.idOf(3, 2), 75, 12, 1, 2),
+            new Message.DungeonEnded(DungeonResult.ABANDONED, MapNode.idOf(3, 2), 75, 12, 1, 2, 99,
+                    RESOURCES, Resources.NONE, RESOURCES),
             new Message.PlayerJoined(5, 3, "Spieler-2"),
             new Message.PlayerLeft(5),
             new Message.Snapshot(1, 9, 0, 8, Delta.none(), Delta.none(), Delta.none()),
@@ -124,7 +145,8 @@ class MessageCodecTest {
     @Test
     void rejectsInvalidNames() {
         for (String name : List.of("", " ", " Anna", "Anna ", "An\nna", "<b>", "12345678901234567", "\uD83D\uDE00")) {
-            rejectFromClient(MessageCodec.encode(new Message.Hello(MessageCodec.PROTOCOL_VERSION, 0, name)));
+            rejectFromClient(MessageCodec.encode(new Message.Hello(MessageCodec.PROTOCOL_VERSION, 0, name, PLAYER,
+                    PUBLIC_KEY)));
         }
     }
 
@@ -132,7 +154,7 @@ class MessageCodecTest {
     @Test
     void helloOfOtherVersionIsReadable() throws ProtocolException {
         byte[] bytes = ByteBuffer.allocate(40).put((byte) 1).putInt(99).array();
-        assertEquals(new Message.Hello(99, 0, ""), MessageCodec.decodeFromClient(bytes));
+        assertEquals(new Message.Hello(99, 0, "", new UUID(0, 0), ""), MessageCodec.decodeFromClient(bytes));
     }
 
     @Test
@@ -193,7 +215,41 @@ class MessageCodecTest {
                 Collections.nCopies(MessageCodec.MAX_COMPLETED_NODES + 1, NODE))));
         rejectFromServer(MessageCodec.encode(new Message.NodePinged(1, 0)));
         rejectFromServer(MessageCodec.encode(new Message.ReadyCheck(NODE, 1, 50, 16)));
-        rejectFromServer(MessageCodec.encode(new Message.DungeonEnded(DungeonResult.COMPLETED, NODE, -1, 0, 0, 0)));
+        rejectFromServer(MessageCodec.encode(new Message.DungeonEnded(DungeonResult.COMPLETED, NODE, -1, 0, 0, 0, 0,
+                Resources.NONE, Resources.NONE, Resources.NONE)));
+        rejectFromServer(MessageCodec.encode(new Message.Purse(-1, 0)));
+        rejectFromServer(MessageCodec.encode(new Message.Purse(Resources.MAX + 1, 0)));
+        rejectFromServer(MessageCodec.encode(new Message.Purse(1, -1)));
+        rejectFromServer(MessageCodec.encode(new Message.Loot(Float.NaN, 0, 0, Resources.NONE)));
+        byte[] status = MessageCodec.encode(new Message.BaseStatus(new BaseState(List.of(0, 0, 0, 0, 0, 0),
+                Resources.NONE)));
+        status[1] = BuildingType.MAX_LEVEL + 1;
+        rejectFromServer(status);
+    }
+
+    @Test
+    void rejectsInvalidBaseRequests() {
+        rejectFromClient(MessageCodec.encode(new Message.Upgrade(BuildingType.FORGE, 0)));
+        rejectFromClient(MessageCodec.encode(new Message.Upgrade(BuildingType.FORGE, BuildingType.MAX_LEVEL + 1)));
+        rejectFromClient(new byte[] {7, (byte) BuildingType.values().length, 1});
+        rejectFromClient(MessageCodec.encode(new Message.Trade(Resource.CORE, true)));
+        rejectFromClient(new byte[] {8, 9, 1});
+        rejectFromClient(new byte[] {8, 0, 2});
+    }
+
+    @Test
+    void loginNeedsTheSecretKey() {
+        KeyPair own = LoginKey.generate();
+        KeyPair other = LoginKey.generate();
+        String key = LoginKey.encode(own.getPublic().getEncoded());
+        String nonce = LoginKey.encode(new byte[] {1, 2, 3});
+        assertEquals(LoginKey.PUBLIC_KEY_BYTES, own.getPublic().getEncoded().length);
+        String signature = LoginKey.sign(own.getPrivate(), PLAYER, nonce);
+        assertTrue(LoginKey.verify(key, PLAYER, nonce, signature));
+        assertFalse(LoginKey.verify(key, new UUID(0, 1), nonce, signature));
+        assertFalse(LoginKey.verify(key, PLAYER, LoginKey.encode(new byte[] {1, 2, 4}), signature));
+        assertFalse(LoginKey.verify(key, PLAYER, nonce, LoginKey.sign(other.getPrivate(), PLAYER, nonce)));
+        assertFalse(LoginKey.verify(PUBLIC_KEY, PLAYER, nonce, signature));
     }
 
     @Test
@@ -214,7 +270,7 @@ class MessageCodecTest {
     @Test
     void randomBytesNeverCrash() {
         SplitMix64 random = new SplitMix64(99);
-        byte[] types = {1, 2, 3, 4, 5, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76};
+        byte[] types = {1, 2, 3, 4, 5, 6, 7, 8, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81};
         int rejected = 0;
         for (int i = 0; i < 50_000; i++) {
             ByteBuffer buffer = ByteBuffer.allocate(48);

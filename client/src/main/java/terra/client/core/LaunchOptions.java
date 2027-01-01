@@ -2,11 +2,12 @@ package terra.client.core;
 
 import java.nio.file.Path;
 import java.util.Locale;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import terra.client.render.Quality;
+import terra.client.ui.WorldMenu;
+import terra.server.save.Worlds;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.PlayerNames;
 import terra.shared.net.ServerAddress;
@@ -16,20 +17,25 @@ import terra.shared.net.ServerAddress;
  *
  * @param address Server beim Beitreten, sonst nur Vorgabe für das Menü
  * @param port    Port beim Hosten
+ * @param seed    Seed einer neuen Welt oder {@code null} für einen zufälligen
  * @param level   bis zu diesem Level ist auf der Weltkarte alles offen (Einzelspieler und Hosten)
+ * @param home    Ordner mit Kennung und Spielständen
+ * @param world   Platz der Welt, mit der es direkt losgeht, 0 = ohne Speichern
  * @param window    Fensterlage oder {@code null} für die Vorgabe
  * @param quality   Grafikstufe beim Start
  * @param benchmark Ordner für Messwerte und Bilder oder {@code null} für ein normales Spiel
  */
-record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, int level, String name, Window window,
-                     Quality quality, Path benchmark) {
+record LaunchOptions(Mode mode, ServerAddress address, int port, Long seed, int level, String name, Path home,
+                     int world, Window window, Quality quality, Path benchmark) {
     static final String USAGE = """
             Erlaubte Optionen:
-              --single             direkt in den Einzelspieler
-              --host[=<Port>]      direkt hosten (Standardport 47800)
+              --single             direkt in den Einzelspieler, ohne --world wird nichts gespeichert
+              --host[=<Port>]      direkt hosten (Standardport 47800), ohne --world wird nichts gespeichert
               --join=<IP[:Port]>   direkt beitreten
-              --seed=<Zahl>        feste Karte (Einzelspieler und Hosten)
-              --level=<Zahl>       Weltkarte bis zu diesem Level freischalten (Einzelspieler und Hosten)
+              --world=<1-5>        mit --single oder --host diese Welt laden oder dort eine neue beginnen
+              --seed=<Zahl>        feste Karte für neue Welten
+              --level=<Zahl>       Weltkarte neuer Welten bis zu diesem Level freischalten
+              --home=<Ordner>      Ordner für Kennung und Spielstände (sonst .terra im Benutzerordner)
               --name=<Name>        Spielername
               --window=<Breite>x<Höhe>+<X>+<Y>
               --quality=<Stufe>    Grafikstufe low, medium oder high
@@ -50,9 +56,11 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, int 
         Mode mode = Mode.MENU;
         ServerAddress address = new ServerAddress("127.0.0.1", ServerAddress.DEFAULT_PORT);
         int port = ServerAddress.DEFAULT_PORT;
-        long seed = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
+        Long seed = null;
         int level = 1;
         String name = PlayerNames.DEFAULT;
+        Path home = Worlds.defaultHome();
+        int world = 0;
         Window window = null;
         Quality quality = Quality.HIGH;
         Path benchmark = null;
@@ -73,16 +81,21 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, int 
                 case "--seed" -> seed = parseSeed(required(option, value));
                 case "--level" -> level = MessageCodec.parseLevel(required(option, value));
                 case "--name" -> name = parseName(required(option, value));
+                case "--home" -> home = Path.of(required(option, value));
+                case "--world" -> world = parseWorld(required(option, value));
                 case "--window" -> window = parseWindow(required(option, value));
                 case "--quality" -> quality = parseQuality(required(option, value));
                 case "--benchmark" -> benchmark = Path.of(required(option, value));
                 default -> throw new IllegalArgumentException("Unbekannte Option: " + argument + "\n" + USAGE);
             }
         }
+        if (world != 0 && mode != Mode.SINGLE && mode != Mode.HOST) {
+            throw new IllegalArgumentException("--world geht nur zusammen mit --single oder --host.");
+        }
         if (benchmark != null && mode == Mode.MENU) {
             mode = Mode.SINGLE;
         }
-        return new LaunchOptions(mode, address, port, seed, level, name, window, quality, benchmark);
+        return new LaunchOptions(mode, address, port, seed, level, name, home, world, window, quality, benchmark);
     }
 
     private static Mode choose(Mode current, Mode wanted) {
@@ -105,6 +118,13 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, int 
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Seed muss eine ganze Zahl sein: " + value, e);
         }
+    }
+
+    private static int parseWorld(String value) {
+        if (!value.matches("[1-" + WorldMenu.SLOTS + "]")) {
+            throw new IllegalArgumentException("Ungültige Welt: " + value + " (1 bis " + WorldMenu.SLOTS + ")");
+        }
+        return Integer.parseInt(value);
     }
 
     private static String parseName(String value) {

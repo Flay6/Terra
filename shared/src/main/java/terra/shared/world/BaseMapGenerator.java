@@ -2,19 +2,25 @@ package terra.shared.world;
 
 import java.util.Arrays;
 
+import terra.shared.base.BuildingType;
 import terra.shared.core.SplitMix64;
 
 /**
- * Erzeugt die Testlandschaft für Bewegung und Kollision aus einem Seed. Rechnet nur mit
- * Ganzzahlen, damit Server und Client überall dieselbe Karte erhalten.
+ * Erzeugt die Heimatbasis aus einem Seed: in der Mitte das Dorf mit festen Bauplätzen, ringsum Wildnis.
+ * Rechnet nur mit Ganzzahlen, damit Server und Client überall dieselbe Karte erhalten.
  */
-public final class TestMapGenerator {
+public final class BaseMapGenerator {
     public static final int WIDTH = 96;
     public static final int HEIGHT = 64;
 
     private static final int BORDER = 2;
     private static final int SPAWN_CLEARING = 4;
-    public static final int PORTAL_DISTANCE = 4;
+    /** So weit reicht das Dorf vom Startpunkt nach links und rechts, unten und oben. */
+    private static final int VILLAGE_SIDE = 15;
+    private static final int VILLAGE_DOWN = 15;
+    private static final int VILLAGE_UP = 9;
+    /** Vor den Häusern bleiben Bäume weiter weg, sonst verdecken ihre Kronen den Eingang. */
+    private static final int TREE_DISTANCE = 3;
     private static final int TREE_SPACING = 3;
     /** Kantenlänge der Flächen, zwischen deren Baumdichten gemischt wird. Ergibt Haine und Lichtungen. */
     private static final int GROVE_SIZE = 12;
@@ -34,20 +40,19 @@ public final class TestMapGenerator {
     private final int spawnX = WIDTH / 2;
     private final int spawnY = HEIGHT / 2;
 
-    private TestMapGenerator(long seed) {
+    private BaseMapGenerator(long seed) {
         this.seed = seed;
     }
 
     public static TileMap generate(long seed) {
-        return new TestMapGenerator(seed).build();
+        return new BaseMapGenerator(seed).build();
     }
 
     private TileMap build() {
         Arrays.fill(tiles, TileType.GRASS);
         carvePaths();
         placePonds();
-        // Vorläufiger Eingang zu den Dungeons, bis Heimatbasis und Weltkarte kommen.
-        tiles[index(spawnX, spawnY + PORTAL_DISTANCE)] = TileType.PORTAL;
+        placeBuildings();
         SplitMix64 random = SplitMix64.stream(seed, STREAM_OBJECTS);
         placeTorches();
         plantTrees(random);
@@ -58,7 +63,7 @@ public final class TestMapGenerator {
         return new TileMap(WIDTH, HEIGHT, tiles, spawnX, spawnY);
     }
 
-    /** Zwei gewundene, zwei Tiles breite Wege, die sich am Startpunkt kreuzen. */
+    /** Zwei zwei Tiles breite Wege, die sich am Startpunkt kreuzen. Außerhalb des Dorfs winden sie sich. */
     private void carvePaths() {
         SplitMix64 random = SplitMix64.stream(seed, STREAM_PATHS);
         carveHorizontal(random, 1);
@@ -71,7 +76,7 @@ public final class TestMapGenerator {
         int y = spawnY;
         for (int x = spawnX; x >= 0 && x < WIDTH; x += step) {
             carve(x, y);
-            if (random.nextInt(4) == 0) {
+            if (random.nextInt(4) == 0 && !inVillage(x, y, 1)) {
                 y = Math.clamp(y + random.nextInt(-1, 1), BORDER + 2, HEIGHT - BORDER - 4);
                 carve(x, y);
             }
@@ -82,7 +87,7 @@ public final class TestMapGenerator {
         int x = spawnX;
         for (int y = spawnY; y >= 0 && y < HEIGHT; y += step) {
             carve(x, y);
-            if (random.nextInt(4) == 0) {
+            if (random.nextInt(4) == 0 && !inVillage(x, y, 1)) {
                 x = Math.clamp(x + random.nextInt(-1, 1), BORDER + 2, WIDTH - BORDER - 4);
                 carve(x, y);
             }
@@ -96,6 +101,31 @@ public final class TestMapGenerator {
                     tiles[index(x + dx, y + dy)] = TileType.PATH;
                 }
             }
+        }
+    }
+
+    /** Setzt die Gebäude und führt von jedem Eingang einen Weg zur nächsten Straße. */
+    private void placeBuildings() {
+        for (BuildingType type : BuildingType.values()) {
+            int left = spawnX + type.left();
+            int bottom = spawnY + type.bottom();
+            for (int y = bottom; y < bottom + type.height(); y++) {
+                for (int x = left; x < left + type.width(); x++) {
+                    tiles[index(x, y)] = type == BuildingType.PORTAL ? TileType.PORTAL : TileType.BUILDING;
+                }
+            }
+            if (type == BuildingType.PORTAL) {
+                continue;
+            }
+            int door = left + type.width() / 2;
+            if (type.bottom() > 0) {
+                carve(door, bottom - 2);
+            } else {
+                for (int x = Math.min(door, spawnX); x <= Math.max(door, spawnX); x++) {
+                    carve(x, bottom - 2);
+                }
+            }
+            tiles[index(left - 1, bottom)] = TileType.TORCH;
         }
     }
 
@@ -115,7 +145,7 @@ public final class TestMapGenerator {
             for (int x = centerX - radius; x <= centerX + radius; x++) {
                 int dx = x - centerX;
                 int dy = y - centerY;
-                if (dx * dx + dy * dy <= radius * radius + 1 && isOpenGrass(x, y)) {
+                if (dx * dx + dy * dy <= radius * radius + 1 && isOpenGrass(x, y) && !inVillage(x, y, 0)) {
                     tiles[index(x, y)] = TileType.WATER;
                 }
             }
@@ -126,7 +156,7 @@ public final class TestMapGenerator {
         for (int i = 0; i < attempts; i++) {
             int x = random.nextInt(WIDTH);
             int y = random.nextInt(HEIGHT);
-            if (isOpenGrass(x, y)) {
+            if (isOpenGrass(x, y) && !nearBuilding(x, y)) {
                 tiles[index(x, y)] = type;
             }
         }
@@ -136,7 +166,7 @@ public final class TestMapGenerator {
     private void placeTorches() {
         for (int x = BORDER + 2; x < WIDTH - BORDER - 2; x += TORCH_SPACING) {
             for (int y = HEIGHT - BORDER - 2; y > BORDER; y--) {
-                if (isOpenGrass(x, y) && tiles[index(x, y - 1)] == TileType.PATH) {
+                if (isOpenGrass(x, y) && !inVillage(x, y, 0) && tiles[index(x, y - 1)] == TileType.PATH) {
                     tiles[index(x, y)] = TileType.TORCH;
                     break;
                 }
@@ -155,7 +185,8 @@ public final class TestMapGenerator {
         for (int i = 0; i < TREE_ATTEMPTS; i++) {
             int x = random.nextInt(WIDTH);
             int y = random.nextInt(HEIGHT);
-            if (random.nextInt(100) < treeDensity(x, y) && isOpenGrass(x, y) && !treeNear(x, y)) {
+            if (random.nextInt(100) < treeDensity(x, y) && isOpenGrass(x, y) && !inVillage(x, y, TREE_DISTANCE)
+                    && !treeNear(x, y)) {
                 tiles[index(x, y)] = TileType.TREE;
             }
         }
@@ -180,6 +211,23 @@ public final class TestMapGenerator {
     private boolean isOpenGrass(int x, int y) {
         boolean inClearing = Math.abs(x - spawnX) <= SPAWN_CLEARING && Math.abs(y - spawnY) <= SPAWN_CLEARING;
         return inside(x, y) && !inClearing && tiles[index(x, y)] == TileType.GRASS;
+    }
+
+    private boolean inVillage(int x, int y, int margin) {
+        return Math.abs(x - spawnX) <= VILLAGE_SIDE + margin && y >= spawnY - VILLAGE_DOWN - margin
+                && y <= spawnY + VILLAGE_UP + margin;
+    }
+
+    /** Rund um die Häuser und vor allem vor ihren Eingängen bleibt Platz. */
+    private boolean nearBuilding(int x, int y) {
+        for (BuildingType type : BuildingType.values()) {
+            int dx = x - spawnX - type.left();
+            int dy = y - spawnY - type.bottom();
+            if (dx >= -2 && dx < type.width() + 2 && dy >= -4 && dy < type.height() + 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean treeNear(int x, int y) {

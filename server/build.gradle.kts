@@ -1,5 +1,6 @@
 dependencies {
     api(project(":shared"))
+    implementation(libs.gson)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

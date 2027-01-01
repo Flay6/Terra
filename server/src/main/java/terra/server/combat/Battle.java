@@ -57,6 +57,8 @@ public final class Battle implements EnemyWorld {
     private final List<Projectile> projectiles = new ArrayList<>();
     private final ArrayDeque<Projectile> unusedProjectiles = new ArrayDeque<>();
     private final List<Message.Hit> hits = new ArrayList<>();
+    /** Stellen in Pixeln, an denen seit dem letzten Abruf Gegner gefallen sind. Nur im Dungeon gibt es dafür Beute. */
+    private final List<float[]> fallen = new ArrayList<>();
     private List<ServerPlayer> players = List.of();
     private int tick;
     private int nextEnemyId = 1;
@@ -82,7 +84,7 @@ public final class Battle implements EnemyWorld {
         this.map = map;
         this.data = data;
         this.movement = movement;
-        this.balancing = new Balancing(data.balancing());
+        this.balancing = new Balancing(data);
         this.pathfinder = new Pathfinder(map);
         this.random = SplitMix64.stream(seed, STREAM_FIGHT);
         this.level = level;
@@ -103,7 +105,7 @@ public final class Battle implements EnemyWorld {
         PlayerState state = player.state();
         AttackConfig attack = movement.attackOf(state);
         int lag = Math.clamp(tick - input.keys().viewTick(), 0, MAX_REWIND_TICKS);
-        double damage = data.player().attack() * attack.damage();
+        double damage = player.stats().attack() * attack.damage();
         if (!attack.isMelee()) {
             launch(data.projectileIndex(attack.projectile()), state.x(), state.y(), state.aim(), player.slot(),
                     input.sequence(), player, attack, damage, lag);
@@ -136,6 +138,13 @@ public final class Battle implements EnemyWorld {
     public List<Message.Hit> drainHits() {
         List<Message.Hit> result = List.copyOf(hits);
         hits.clear();
+        return result;
+    }
+
+    /** Stellen, an denen seit dem letzten Aufruf Gegner gefallen sind. */
+    public List<float[]> drainFallen() {
+        List<float[]> result = List.copyOf(fallen);
+        fallen.clear();
         return result;
     }
 
@@ -344,6 +353,9 @@ public final class Battle implements EnemyWorld {
         if (enemy.isDead()) {
             enemies.remove(enemy);
             kills++;
+            if (dungeon) {
+                fallen.add(new float[] {enemy.x(), enemy.y()});
+            }
         }
     }
 
@@ -353,7 +365,7 @@ public final class Battle implements EnemyWorld {
         if (state.isOut() || movement.isProtected(state) || player.isProtected(tick)) {
             return false;
         }
-        double damage = balancing.damage(attackDamage, data.player().defense(), 1, random.nextDouble());
+        double damage = balancing.damage(attackDamage, player.stats().defense(), 1, random.nextDouble());
         boolean downed = player.hurt(damage, tick,
                 GameConstants.ticks(data.player().recovery().hurtProtectionSeconds()));
         hits.add(new Message.Hit(false, player.id(), 0, state.x(), state.y(), (float) damage, false, downed));

@@ -3,10 +3,13 @@ package terra.client.render;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import terra.shared.base.BaseState;
+import terra.shared.base.BuildingType;
 import terra.shared.core.GameConstants;
 import terra.shared.core.SplitMix64;
 import terra.shared.world.TileMap;
@@ -39,6 +42,7 @@ final class Scenery {
     private final List<Prop> torches = new ArrayList<>();
     /** Dinge, die sich im Spiel ändern können, nach Tile. */
     private final Map<Integer, Prop> furniture = new HashMap<>();
+    private final Map<BuildingType, Prop> buildings = new EnumMap<>(BuildingType.class);
     private final List<Spikes> spikes = new ArrayList<>();
 
     Scenery(TileMap map, Terrain terrain, long seed) {
@@ -97,6 +101,36 @@ final class Scenery {
         }
     }
 
+    /** Zeigt die Gebäude in ihrer jetzigen Ausbaustufe. Außerhalb der Basis passiert nichts. */
+    void show(BaseState base) {
+        for (Map.Entry<BuildingType, Prop> entry : buildings.entrySet()) {
+            Prop old = entry.getValue();
+            if (old.variant() != lookOf(base.level(entry.getKey()))) {
+                rowOf(old).remove(old);
+                Prop added = place(entry.getKey(), base.level(entry.getKey()));
+                rowOf(added).sort(Comparator.comparingInt(Prop::y).reversed());
+            }
+        }
+    }
+
+    Collection<Prop> buildings() {
+        return buildings.values();
+    }
+
+    private Prop place(BuildingType type, int level) {
+        Prop prop = new Prop(SpriteSheet.named("building_" + type.id()), lookOf(level),
+                (map.spawnTileX() + type.left()) * TILE + type.width() * TILE / 2,
+                (map.spawnTileY() + type.bottom()) * TILE + 1, 0, 0, true, 0, false);
+        buildings.put(type, prop);
+        add(prop);
+        return prop;
+    }
+
+    /** Spalte im Bild: Baustelle, dann ein neues Aussehen auf den Stufen 1, 4, 7 und 10. */
+    static int lookOf(int level) {
+        return (level + 2) / 3;
+    }
+
     /** Liefert {@code null}, wenn an dieser Stelle nichts steht. */
     private Prop furnish(int tileX, int tileY, TileType type) {
         SpriteSheet sheet;
@@ -146,6 +180,14 @@ final class Scenery {
             case SPIKES_A, SPIKES_B -> spikes.add(new Spikes(tileX * TILE, tileY * TILE, map.get(tileX, tileY)));
             case GATE, CHEST, CHEST_OPEN, RUNE_OFF, RUNE_ON, PORTAL, PORTAL_CLOSED ->
                     furnish(tileX, tileY, map.get(tileX, tileY));
+            case BUILDING -> {
+                BuildingType type = BuildingType.at(map, tileX, tileY);
+                if (tileX == map.spawnTileX() + type.left() && tileY == map.spawnTileY() + type.bottom()) {
+                    place(type, 0);
+                }
+                // Nichts wächst dort, wo ein Haus steht.
+                return;
+            }
             case GRASS, PATH -> {
                 // Nur Bodenbewuchs, der folgt für alle Tiles.
             }

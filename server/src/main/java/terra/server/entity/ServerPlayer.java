@@ -2,6 +2,7 @@ package terra.server.entity;
 
 import java.util.ArrayDeque;
 
+import terra.shared.base.Resources;
 import terra.shared.core.GameConstants;
 import terra.shared.data.PlayerConfig;
 import terra.shared.entity.InputButtons;
@@ -9,6 +10,7 @@ import terra.shared.entity.PlayerAction;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.PlayerStats;
 import terra.shared.net.Message;
 
 /**
@@ -39,6 +41,10 @@ public final class ServerPlayer {
     private final ArrayDeque<Message.Input> waiting = new ArrayDeque<>();
     private PlayerState start;
     private PlayerState state;
+    private PlayerStats stats;
+    private long gold;
+    private int potions;
+    private int nextPotionTick;
     private boolean interacting;
     /** Seit dem letzten Abruf neu gedrückt. */
     private boolean usePressed;
@@ -52,12 +58,13 @@ public final class ServerPlayer {
     private int ticks;
     private int smallestBuffer = Integer.MAX_VALUE;
 
-    public ServerPlayer(int id, int slot, String name, PlayerState state) {
+    public ServerPlayer(int id, int slot, String name, PlayerState state, PlayerStats stats) {
         this.id = id;
         this.slot = slot;
         this.name = name;
         this.start = state;
         this.state = state;
+        this.stats = stats;
     }
 
     public int id() {
@@ -75,6 +82,45 @@ public final class ServerPlayer {
 
     public PlayerState state() {
         return state;
+    }
+
+    public PlayerStats stats() {
+        return stats;
+    }
+
+    public void setStats(PlayerStats newStats) {
+        stats = newStats;
+    }
+
+    public long gold() {
+        return gold;
+    }
+
+    public void addGold(long amount) {
+        gold = Math.clamp(gold + amount, 0, Resources.MAX);
+    }
+
+    public int potions() {
+        return potions;
+    }
+
+    public void addPotion() {
+        potions++;
+    }
+
+    /** Übernimmt den gespeicherten Besitz. */
+    public void restore(long savedGold, int savedPotions) {
+        gold = savedGold;
+        potions = savedPotions;
+    }
+
+    /** Heilt einen Anteil des vollen Lebens. Unverletzt oder kurz nach dem letzten Trank passiert nichts. */
+    public void drinkPotion(double share, int tick, int pauseTicks) {
+        if (potions > 0 && !state.isOut() && state.health() < stats.health() && tick >= nextPotionTick) {
+            potions--;
+            nextPotionTick = tick + pauseTicks;
+            state = state.withHealth((float) Math.min(stats.health(), state.health() + share * stats.health()));
+        }
     }
 
     public int lastProcessedSequence() {
@@ -117,7 +163,7 @@ public final class ServerPlayer {
     /** Füllt Leben, Ausdauer und Mana auf. */
     public void refresh(PlayerConfig config) {
         if (!state.isOut()) {
-            state = state.withHealth(config.health()).withResources(config.stamina(), config.mana());
+            state = state.withHealth(stats.health()).withResources(config.stamina(), config.mana());
         }
     }
 
@@ -151,12 +197,12 @@ public final class ServerPlayer {
     }
 
     public void healSlowly(int tick, PlayerConfig config) {
-        if (state.isOut() || state.health() >= config.health()
+        if (state.isOut() || state.health() >= stats.health()
                 || tick - lastHurtTick < GameConstants.ticks(config.recovery().healDelaySeconds())) {
             return;
         }
         float healed = state.health() + config.recovery().healPerSecond() * GameConstants.TICK_SECONDS;
-        state = state.withHealth(Math.min(config.health(), healed));
+        state = state.withHealth(Math.min(stats.health(), healed));
     }
 
     /**
@@ -171,7 +217,7 @@ public final class ServerPlayer {
         reviveTicks = helped ? reviveTicks + 1 : 0;
         int needed = GameConstants.ticks(recovery.reviveSeconds());
         if (reviveTicks >= needed) {
-            standUp(state.withHealth(config.health() * recovery.reviveHealth()), tick);
+            standUp(state.withHealth(stats.health() * recovery.reviveHealth()), tick);
             return false;
         }
         state = state.acting(PlayerAction.DOWNED, downTicks, state.aim()).withRevival(reviveTicks * 100 / needed);
@@ -180,7 +226,7 @@ public final class ServerPlayer {
 
     /** Zurück zum Startpunkt, unverletzt und mit der bisherigen Waffe. */
     public void respawn(int tick) {
-        standUp(start.holding(state.weapon()), tick);
+        standUp(start.holding(state.weapon()).withHealth(stats.health()), tick);
     }
 
     private void standUp(PlayerState risen, int tick) {

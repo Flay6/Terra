@@ -10,8 +10,8 @@ import terra.shared.world.TileMap;
 
 /** Lager, an dem eine Gruppe von Gegnern steht und nach einer Pause neu erscheint. */
 final class Camp extends EnemyGroup {
-    /** Abstand zum Startpunkt in Tiles, größer als jede Sichtweite. Dort ist man sicher. */
-    static final int MIN_START_DISTANCE = 17;
+    /** Abstand zum Startpunkt in Tiles. Auch am Rand des Dorfs sieht einen dann kein Gegner. */
+    static final int MIN_START_DISTANCE = 30;
     private static final int MIN_DISTANCE = 11;
     private static final int ATTEMPTS = 2000;
     private static final int RADIUS = 2;

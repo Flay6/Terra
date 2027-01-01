@@ -25,10 +25,11 @@ import terra.shared.entity.InputButtons;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.PlayerStats;
 import terra.shared.entity.ProjectileState;
 import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
-import terra.shared.world.TestMapGenerator;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
 
@@ -280,7 +281,7 @@ class BattleTest {
     @Test
     void startIsSafeAndCampsAppearOnEveryMap() {
         for (long seed = 0; seed < 12; seed++) {
-            map = TestMapGenerator.generate(seed);
+            map = BaseMapGenerator.generate(seed);
             movement = new PlayerMovement(map, FULL);
             battle = new Battle(map, FULL, movement, seed);
             players.clear();
@@ -379,6 +380,28 @@ class BattleTest {
     }
 
     @Test
+    void statsOfThePlayerDecideDamageAndHealing() {
+        ServerPlayer player = join(START, START);
+        player.setStats(new PlayerStats(200, 50, 100));
+        hold(player, new PlayerInput(InputButtons.ATTACK, 0, SWORD, 0));
+        battle.spawn(THORNLING, START + 30, START);
+        step(40);
+        double normal = DATA.player().attack() * DATA.weapons().get(SWORD).attack().damage();
+        assertTrue(hits.stream().anyMatch(hit -> hit.onEnemy() && hit.amount() > 2.5 * normal), hits.toString());
+        player.refresh(DATA.player());
+        assertEquals(200, player.state().health());
+        player.hurt(150, tick, 0);
+        player.restore(0, 2);
+        player.drinkPotion(0.4, tick, 60);
+        assertEquals(130, player.state().health(), 1e-3);
+        player.drinkPotion(0.4, tick + 59, 60);
+        assertEquals(1, player.potions(), "Pause eingehalten");
+        player.drinkPotion(0.4, tick + 60, 60);
+        assertEquals(200, player.state().health());
+        assertEquals(0, player.potions());
+    }
+
+    @Test
     void enemiesAndTrapsGrowWithDungeonLevel() {
         double previousHealth = 0;
         float previousHit = 0;
@@ -402,7 +425,8 @@ class BattleTest {
 
     private ServerPlayer join(float x, float y) {
         int number = players.size();
-        ServerPlayer player = new ServerPlayer(number + 1, number, "Anna", PlayerState.spawn(x, y, DATA.player()));
+        ServerPlayer player = new ServerPlayer(number + 1, number, "Anna", PlayerState.spawn(x, y, DATA.player()),
+                new PlayerStats(DATA.player().health(), DATA.player().attack(), DATA.player().defense()));
         players.add(player);
         keys.put(player, PlayerInput.NONE);
         return player;
@@ -450,6 +474,6 @@ class BattleTest {
         return new GameData(FULL.player(), FULL.world(), FULL.weapons(), FULL.projectiles(), FULL.enemies(),
                 new BalancingConfig(old.healthGrowth(), old.healthPower(), old.damageGrowth(), old.damagePower(),
                         old.growthEndLevel(), old.damageVariance(), old.coopHealth(), old.coopEnemies(), 0,
-                        old.campSize(), old.campRespawnSeconds()), FULL.dungeon(), FULL.worldMap());
+                        old.campSize(), old.campRespawnSeconds()), FULL.dungeon(), FULL.worldMap(), FULL.base(), FULL.loot());
     }
 }

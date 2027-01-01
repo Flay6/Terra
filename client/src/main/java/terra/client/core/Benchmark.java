@@ -17,7 +17,12 @@ import com.badlogic.gdx.graphics.PixmapIO;
 import terra.client.net.GameClient;
 import terra.client.render.PixelViewport;
 import terra.client.render.Quality;
+import terra.client.ui.BasePanel;
 import terra.client.ui.WorldMapScreen;
+import terra.server.save.WorldSave;
+import terra.shared.base.BaseState;
+import terra.shared.base.BuildingType;
+import terra.shared.base.Resources;
 import terra.shared.data.GameData;
 import terra.shared.dungeon.Room;
 import terra.shared.dungeon.RoomType;
@@ -36,22 +41,28 @@ final class Benchmark {
      * @param fight Gegner suchen und kämpfen statt hin und her zu laufen
      * @param room  im Dungeon warten, bis die Figur in einem solchen Raum ist, {@code null} außerhalb
      * @param map   Ausschnitt der Weltkarte oder {@code null}
+     * @param panel Gebäude, dessen Fenster offen ist, oder {@code null}
      */
-    record Step(String name, Quality quality, double hour, String place, boolean fight, RoomType room, MapPart map) {
+    record Step(String name, Quality quality, double hour, String place, boolean fight, RoomType room, MapPart map,
+                BuildingType panel) {
         private Step(String name, Quality quality, double hour, String place) {
-            this(name, quality, hour, place, false, null, null);
+            this(name, quality, hour, place, false, null, null, null);
         }
 
         private Step(String name, Quality quality, double hour, String place, boolean fight) {
-            this(name, quality, hour, place, fight, null, null);
+            this(name, quality, hour, place, fight, null, null, null);
         }
 
         private Step(String name, RoomType room) {
-            this(name, Quality.HIGH, 12, null, false, room, null);
+            this(name, Quality.HIGH, 12, null, false, room, null, null);
         }
 
         private Step(String name, int level, int zoomSteps) {
-            this(name, Quality.HIGH, 12, null, false, null, new MapPart(level, zoomSteps));
+            this(name, Quality.HIGH, 12, null, false, null, new MapPart(level, zoomSteps), null);
+        }
+
+        private Step(String name, BuildingType panel) {
+            this(name, Quality.HIGH, 16, null, false, null, null, panel);
         }
 
         /** Spielt die Figur hier selbstständig, statt nur hin und her zu laufen? */
@@ -60,7 +71,7 @@ final class Benchmark {
         }
 
         boolean hasOverlay() {
-            return isPlayed() || map != null;
+            return isPlayed() || map != null || panel != null;
         }
     }
 
@@ -79,6 +90,8 @@ final class Benchmark {
             new Step("niedrig-morgen", Quality.LOW, 8.5, null),
             new Step("hoch-walddungeon", Quality.HIGH, 12, "forest"),
             new Step("hoch-vulkan", Quality.HIGH, 12, "volcano"),
+            new Step("basis-schmiede", BuildingType.FORGE),
+            new Step("basis-haendler", BuildingType.TRADER),
             new Step("karte-anfang", 1, 0),
             new Step("karte-nah", 17, 1),
             new Step("karte-weit", 30, -2),
@@ -152,6 +165,22 @@ final class Benchmark {
             screen.open(client);
             screen.show(wanted.level(), wanted.zoomSteps());
         }
+    }
+
+    /** Öffnet das Fenster des Gebäudes dieser Szene, auch wenn die Figur nicht davor steht. */
+    void showBuilding(BasePanel panel) {
+        BuildingType wanted = client.dungeon() == null ? step().panel() : null;
+        if (wanted == null) {
+            panel.close();
+        } else if (!panel.isOpen()) {
+            panel.open(client, wanted);
+        }
+    }
+
+    /** Welt der Messung: Jedes Gebäude hat eine andere Ausbaustufe, damit alle Bilder vorkommen. */
+    static WorldSave world(WorldSave fresh) {
+        return new WorldSave(fresh.seed(), fresh.freeLevel(), fresh.completed(),
+                new BaseState(List.of(3, 4, 7, 10, 5, 1), new Resources(180, 95, 42, 3)), fresh.clock());
     }
 
     private boolean isInWantedRoom() {

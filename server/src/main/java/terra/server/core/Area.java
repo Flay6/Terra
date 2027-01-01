@@ -10,8 +10,9 @@ import terra.shared.dungeon.Dungeon;
 import terra.shared.dungeon.DungeonGenerator;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.PlayerStats;
+import terra.shared.world.BaseMapGenerator;
 import terra.shared.world.MapNode;
-import terra.shared.world.TestMapGenerator;
 import terra.shared.world.TileMap;
 
 /** Ein Ort mit eigener Karte, eigenen Gegnern und den Spielern, die gerade dort sind. */
@@ -37,12 +38,12 @@ final class Area {
     }
 
     static Area base(long worldSeed, GameData data) {
-        TileMap map = TestMapGenerator.generate(worldSeed);
+        TileMap map = BaseMapGenerator.generate(worldSeed);
         PlayerMovement movement = new PlayerMovement(map, data);
         return new Area(MapNode.BASE, map, map.checksum(), movement, new Battle(map, data, movement, worldSeed), null);
     }
 
-    static Area dungeon(long worldSeed, MapNode node, GameData data, int players, int tick) {
+    static Area dungeon(long worldSeed, MapNode node, GameData data, int players, int portalLevel, int tick) {
         Dungeon dungeon = DungeonGenerator.generate(worldSeed, node, data.dungeon());
         int checksum = dungeon.map().checksum();
         PlayerMovement movement = new PlayerMovement(dungeon.map(), data);
@@ -50,7 +51,7 @@ final class Area {
         Battle battle = Battle.inDungeon(dungeon.map(), data, movement, seed, node.level());
         battle.begin(tick, List.of());
         return new Area(node.id(), dungeon.map(), checksum, movement, battle,
-                new DungeonRun(dungeon, battle, data, players, seed, tick));
+                new DungeonRun(dungeon, battle, data, players, portalLevel, seed, tick));
     }
 
     /** Knoten der Weltkarte oder 0 für die Basis. */
@@ -75,9 +76,9 @@ final class Area {
         return run;
     }
 
-    PlayerState spawn(int slot, int weapon, GameData data) {
+    PlayerState spawn(int slot, int weapon, PlayerStats stats, GameData data) {
         return PlayerState.spawn(map.spawnX() + SPAWN_OFFSETS[slot][0], map.spawnY() + SPAWN_OFFSETS[slot][1],
-                data.player()).holding(weapon);
+                data.player()).holding(weapon).withHealth(stats.health());
     }
 
     void tick(int tick, List<ServerPlayer> players) {

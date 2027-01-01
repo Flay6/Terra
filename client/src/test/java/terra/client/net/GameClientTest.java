@@ -35,7 +35,7 @@ class GameClientTest {
     @Test
     void predictionMatchesServerExactly() {
         GameServer server = new GameServer(7, TestData.PEACEFUL);
-        GameClient client = new GameClient(pair.client(), TestData.PEACEFUL, "Anna");
+        GameClient client = new GameClient(pair.client(), TestData.PEACEFUL, "Anna", Identity.create());
         server.accept(pair.server());
         SplitMix64 random = new SplitMix64(3);
         PlayerInput input = PlayerInput.NONE;
@@ -56,7 +56,7 @@ class GameClientTest {
     void playsAgainstRealServerThread() throws InterruptedException {
         GameClient threaded;
         try (LocalServer server = LocalServer.start(7, DATA, 1)) {
-            threaded = new GameClient(server.connect(), DATA, "Anna");
+            threaded = new GameClient(server.connect(), DATA, "Anna", Identity.create());
             long deadline = System.nanoTime() + 10_000_000_000L;
             int ticks = 0;
             while (ticks < 60 && System.nanoTime() < deadline) {
@@ -76,7 +76,7 @@ class GameClientTest {
 
     @Test
     void differentMapIsReported() {
-        GameClient client = new GameClient(pair.client(), DATA, "Anna");
+        GameClient client = new GameClient(pair.client(), DATA, "Anna", Identity.create());
         send(welcome());
         send(new Message.EnterArea(1, 0, 12345, PlayerState.spawn(0, 0, DATA.player())));
         client.tick(PlayerInput.NONE);
@@ -85,7 +85,7 @@ class GameClientTest {
 
     @Test
     void differentWorldMapIsReported() {
-        GameClient client = new GameClient(pair.client(), DATA, "Anna");
+        GameClient client = new GameClient(pair.client(), DATA, "Anna", Identity.create());
         send(new Message.Welcome(1, 7, welcome().worldMapChecksum() + 1));
         client.tick(PlayerInput.NONE);
         assertEquals(Failure.MAP_MISMATCH, client.failure());
@@ -101,7 +101,7 @@ class GameClientTest {
         for (Message.FromServer message : List.of(new Message.NodePinged(1, MapNode.idOf(1, missing)),
                 new Message.EnterArea(1, MapNode.idOf(1, missing), 0, PlayerState.spawn(0, 0, DATA.player())))) {
             MemoryConnection.Pair other = MemoryConnection.createPair();
-            GameClient client = new GameClient(other.client(), DATA, "Anna");
+            GameClient client = new GameClient(other.client(), DATA, "Anna", Identity.create());
             other.server().send(MessageCodec.encode(welcome()), Delivery.RELIABLE);
             other.server().send(MessageCodec.encode(message), Delivery.RELIABLE);
             client.tick(PlayerInput.NONE);
@@ -115,7 +115,7 @@ class GameClientTest {
         WorldMap map = new WorldMap(7, DATA.worldMap());
         int first = map.nodes(1).getFirst().id();
         int second = map.nodes(2).getFirst().id();
-        GameClient client = new GameClient(pair.client(), DATA, "Anna");
+        GameClient client = new GameClient(pair.client(), DATA, "Anna", Identity.create());
         send(welcome());
         send(new Message.PlayerJoined(2, 1, "Ben"));
         send(new Message.NodesCompleted(List.of(first)));
@@ -142,7 +142,7 @@ class GameClientTest {
     void everyDisconnectReasonIsReported() {
         for (DisconnectReason reason : DisconnectReason.values()) {
             MemoryConnection.Pair other = MemoryConnection.createPair();
-            GameClient target = new GameClient(other.client(), DATA, "Anna");
+            GameClient target = new GameClient(other.client(), DATA, "Anna", Identity.create());
             other.server().send(MessageCodec.encode(new Message.Disconnect(reason)), Delivery.RELIABLE);
             other.server().close();
             target.tick(PlayerInput.NONE);
@@ -152,17 +152,19 @@ class GameClientTest {
 
     @Test
     void lostConnectionAndGarbageAreReported() {
-        GameClient client = new GameClient(pair.client(), DATA, "Anna");
+        GameClient client = new GameClient(pair.client(), DATA, "Anna", Identity.create());
         pair.server().close();
         client.tick(PlayerInput.NONE);
         assertEquals(Failure.UNREACHABLE, client.failure());
 
         MemoryConnection.Pair running = MemoryConnection.createPair();
-        GameClient playing = new GameClient(running.client(), DATA, "Anna");
+        GameClient playing = new GameClient(running.client(), DATA, "Anna", Identity.create());
         GameServer server = new GameServer(7, DATA);
         server.accept(running.server());
-        server.tick();
-        playing.tick(PlayerInput.NONE);
+        for (int i = 0; i < 5; i++) {
+            server.tick();
+            playing.tick(PlayerInput.NONE);
+        }
         assertEquals(Status.PLAYING, playing.status());
         running.server().close();
         while (playing.status() == Status.PLAYING) {
@@ -171,7 +173,7 @@ class GameClientTest {
         assertEquals(Failure.CONNECTION_LOST, playing.failure());
 
         MemoryConnection.Pair other = MemoryConnection.createPair();
-        GameClient target = new GameClient(other.client(), DATA, "Anna");
+        GameClient target = new GameClient(other.client(), DATA, "Anna", Identity.create());
         other.server().send(new byte[] {77}, Connection.Delivery.RELIABLE);
         target.tick(PlayerInput.NONE);
         assertEquals(Failure.INVALID_MESSAGE, target.failure());

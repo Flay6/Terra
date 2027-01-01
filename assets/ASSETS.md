@@ -57,6 +57,11 @@ oder ganz durchsichtig. Schatten nicht mitzeichnen, die entstehen im Spiel.
 | `rune_glow.png` | 30x14 | 10x14 | Zeichen des Runensteins, 3 Animationsframes, leuchtet von selbst |
 | `portal.png` | 48x52 | 48x52 | Steinbogen ohne Leuchten |
 | `portal_glow.png` | 112x36 | 28x36 | Wirbel im Portal, 4 Animationsframes, leuchtet von selbst |
+| `building_forge.png` | 480x96 | 96x96 | Schmiede: Baustelle, dann Aussehen ab Stufe 1, 4, 7 und 10. Der Bauplatz ist 80x48 und liegt unten in der Mitte |
+| `building_alchemist.png` | 480x96 | 96x96 | Alchemist: Baustelle, dann Aussehen ab Stufe 1, 4, 7 und 10. Der Bauplatz ist 80x48 und liegt unten in der Mitte |
+| `building_storage.png` | 480x96 | 96x96 | Lager: Baustelle, dann Aussehen ab Stufe 1, 4, 7 und 10. Der Bauplatz ist 80x48 und liegt unten in der Mitte |
+| `building_training.png` | 480x96 | 96x96 | Trainingsplatz: Baustelle, dann Aussehen ab Stufe 1, 4, 7 und 10. Der Bauplatz ist 80x48 und liegt unten in der Mitte |
+| `building_trader.png` | 480x96 | 96x96 | Händler: Baustelle, dann Aussehen ab Stufe 1, 4, 7 und 10. Der Bauplatz ist 80x48 und liegt unten in der Mitte |
 | `ground_grass.png` | 256x256 | 256x256 | nahtlose Fläche |
 | `ground_meadow.png` | 256x256 | 256x256 | nahtlose Fläche, trockene Wiese |
 | `ground_forest.png` | 256x256 | 256x256 | nahtlose Fläche, Waldboden |
@@ -72,6 +77,7 @@ oder ganz durchsichtig. Schatten nicht mitzeichnen, die entstehen im Spiel.
 | `map_selection.png` | 30x30 | 30x30 | Rahmen um den gewählten Knoten |
 | `map_ping.png` | 13x18 | 13x18 | Zeiger eines Spielers, hell, wird im Spiel eingefärbt |
 | `map_flag.png` | 13x18 | 13x18 | Fahne über dem Knoten, in dem die Gruppe ist |
+| `icons.png` | 78x13 | 13x13 | Symbole der Anzeigen: Holz, Stein, Erz, Bosskern, Gold, Trank |
 
 Weitere Dateien:
 

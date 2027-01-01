@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.List;
 
 import terra.client.net.GameClient;
+import terra.client.net.Identity;
+import terra.server.core.GameServer;
 import terra.server.core.LocalServer;
 import terra.shared.data.GameData;
 import terra.shared.net.Connection;
@@ -23,26 +25,28 @@ final class GameSession implements AutoCloseable {
     private final GameClient client;
     private final ServerAddress inviteAddress;
 
-    private GameSession(LocalServer server, Connection connection, GameData data, String name) {
+    private GameSession(LocalServer server, Connection connection, GameData data, String name, Identity identity) {
         this.server = server;
         this.connection = new SimulatedConnection(connection, System::nanoTime, System.nanoTime());
-        this.client = new GameClient(this.connection, data, name);
+        this.client = new GameClient(this.connection, data, name, identity);
         this.inviteAddress = server == null || server.port() == 0 ? null
                 : new ServerAddress(LocalAddresses.find(), server.port());
     }
 
-    static GameSession single(GameData data, String name, long seed, int level) {
-        LocalServer server = LocalServer.start(seed, data, level);
-        return new GameSession(server, server.connect(), data, name);
+    static GameSession single(GameData data, String name, Identity identity, GameServer game) {
+        LocalServer server = LocalServer.start(game);
+        return new GameSession(server, server.connect(), data, name, identity);
     }
 
-    static GameSession host(GameData data, String name, long seed, int level, int port) throws IOException {
-        LocalServer server = LocalServer.host(seed, data, level, port);
-        return new GameSession(server, server.connect(), data, name);
+    /** Öffnet der Port nicht, ist die Welt danach wieder geschlossen. */
+    static GameSession host(GameData data, String name, Identity identity, GameServer game, int port)
+            throws IOException {
+        LocalServer server = LocalServer.host(game, port);
+        return new GameSession(server, server.connect(), data, name, identity);
     }
 
-    static GameSession join(GameData data, String name, ServerAddress address) {
-        return new GameSession(null, NetworkClient.connect(address), data, name);
+    static GameSession join(GameData data, String name, Identity identity, ServerAddress address) {
+        return new GameSession(null, NetworkClient.connect(address), data, name, identity);
     }
 
     GameClient client() {

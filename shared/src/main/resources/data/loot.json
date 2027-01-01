@@ -1,0 +1,20 @@
+{
+  "growthPerLevel": 0.12,
+  "killGold": 2,
+  "killResources": 1.5,
+  "chestGold": 10,
+  "chestResources": 8,
+  "goalGold": 15,
+  "goalResources": 12,
+  "bossCores": 2,
+  "eliteFactor": 1.5,
+  "defeatLoss": 0.5,
+  "biomes": [
+    {"biome": "forest", "wood": 5, "stone": 3, "ore": 2},
+    {"biome": "cave", "wood": 2, "stone": 5, "ore": 3},
+    {"biome": "desert", "wood": 2, "stone": 4, "ore": 4},
+    {"biome": "ice", "wood": 4, "stone": 3, "ore": 3},
+    {"biome": "volcano", "wood": 1, "stone": 4, "ore": 5},
+    {"biome": "shadow", "wood": 3, "stone": 3, "ore": 4}
+  ]
+}

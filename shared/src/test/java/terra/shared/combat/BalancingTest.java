@@ -5,10 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import terra.shared.base.BaseState;
+import terra.shared.base.BuildingType;
+import terra.shared.base.Resource;
+import terra.shared.base.Resources;
 import terra.shared.data.GameData;
+import terra.shared.entity.PlayerStats;
 
 class BalancingTest {
-    private final Balancing balancing = new Balancing(GameData.load().balancing());
+    private static final GameData DATA = GameData.load();
+
+    private final Balancing balancing = new Balancing(DATA);
 
     /** Vorgabe der Projektanweisung: Basis * 1,08^Level bis Level 100. */
     @Test
@@ -35,6 +42,54 @@ class BalancingTest {
         assertEquals(2.8, balancing.enemyHealth(50, 7, 4) / balancing.enemyHealth(50, 7, 1), 1e-9);
         assertTrue(balancing.campSize(1) < balancing.campSize(2));
         assertTrue(balancing.campSize(2) < balancing.campSize(4));
+    }
+
+    /** Jeder Ausbau muss in das Lager passen, das man zu diesem Zeitpunkt schon haben kann. */
+    @Test
+    void everyUpgradeFitsIntoTheStorage() {
+        for (int level = 2; level <= BuildingType.MAX_LEVEL; level++) {
+            Resources room = Resources.NONE.each(amount -> Long.MAX_VALUE).atMost(balancing.capacity(level - 1));
+            for (BuildingType type : BuildingType.values()) {
+                assertTrue(room.covers(balancing.upgradeCost(type, level)), type + " Stufe " + level);
+                assertTrue(balancing.upgradeGold(type, level) > balancing.upgradeGold(type, level - 1));
+            }
+        }
+        assertEquals(0, balancing.upgradeCost(BuildingType.FORGE, 5).core());
+        assertTrue(balancing.upgradeCost(BuildingType.FORGE, 6).core() > 0);
+    }
+
+    @Test
+    void tradingNeverMakesMoney() {
+        for (int level = 1; level <= BuildingType.MAX_LEVEL; level++) {
+            for (Resource resource : Resource.values()) {
+                if (resource.isTradable()) {
+                    long sell = balancing.sellPrice(resource, level);
+                    assertTrue(sell > 0 && sell < balancing.buyPrice(resource, level), resource + " Stufe " + level);
+                }
+            }
+        }
+    }
+
+    @Test
+    void buildingsImprovePlayers() {
+        BaseState base = balancing.newBase();
+        assertEquals(new PlayerStats(DATA.player().health(), DATA.player().attack(), DATA.player().defense()),
+                balancing.playerStats(base));
+        PlayerStats best = balancing.playerStats(base.withLevel(BuildingType.FORGE, 10)
+                .withLevel(BuildingType.TRAINING, 10));
+        assertEquals(DATA.player().attack() * 1.4, best.attack(), 1e-3);
+        assertEquals(DATA.player().health() * 1.5, best.health(), 1e-3);
+        assertEquals(0, balancing.maxPotions(0));
+        assertEquals(5, balancing.maxPotions(10));
+        assertTrue(balancing.potionHeal(10) > balancing.potionHeal(1) && balancing.potionHeal(10) <= 1);
+    }
+
+    @Test
+    void lootGrowsAndDefeatCostsHalf() {
+        assertEquals(1, balancing.lootFactor(1, false), 1e-9);
+        assertTrue(balancing.lootFactor(10_000, true) > balancing.lootFactor(10_000, false));
+        assertTrue(balancing.lootFactor(10_000, true) < 1e6);
+        assertEquals(new Resources(5, 2, 0, 1), balancing.lostOnDefeat(new Resources(10, 5, 1, 2)));
     }
 
     @Test

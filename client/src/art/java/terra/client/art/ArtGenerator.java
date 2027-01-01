@@ -90,6 +90,12 @@ public final class ArtGenerator {
             case RUNE_GLOW -> Furnishings.runeGlow(column);
             case PORTAL -> Furnishings.portal(width, height);
             case PORTAL_GLOW -> Furnishings.portalGlow(width, height, column, sheet.columns());
+            case FORGE -> Buildings.draw("forge", width, height, column);
+            case ALCHEMIST -> Buildings.draw("alchemist", width, height, column);
+            case STORAGE -> Buildings.draw("storage", width, height, column);
+            case TRAINING -> Buildings.draw("training", width, height, column);
+            case TRADER -> Buildings.draw("trader", width, height, column);
+            case ICONS -> Buildings.icon(width, column);
             case MAP_TERRAIN -> Maps.terrain(width, column);
             case MAP_EDGE -> Maps.edge(width, height, column);
             case MAP_DECOR -> Maps.decor(width, column, row);

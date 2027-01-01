@@ -60,7 +60,7 @@ class CoopTest {
         try (LocalServer server = LocalServer.host(7, DATA, 1, 0)) {
             ServerAddress address = new ServerAddress("127.0.0.1", server.port());
             for (int i = 0; i < CLIENTS; i++) {
-                clients.add(new GameClient(NetworkClient.connect(address), DATA, "Test"));
+                clients.add(new GameClient(NetworkClient.connect(address), DATA, "Test", Identity.create()));
             }
             for (int tick = 0; tick < 180; tick++) {
                 for (int i = 0; i < CLIENTS; i++) {
@@ -74,7 +74,7 @@ class CoopTest {
                 assertEquals(Connection.Path.UDP, client.link().path());
                 assertSeesOthersCorrectly(client, clients);
             }
-            GameClient fifth = new GameClient(NetworkClient.connect(address), DATA, "Test");
+            GameClient fifth = new GameClient(NetworkClient.connect(address), DATA, "Test", Identity.create());
             for (int tick = 0; tick < 300 && fifth.status() == Status.CONNECTING; tick++) {
                 fifth.tick(PlayerInput.NONE);
                 Thread.sleep(16);
@@ -100,7 +100,7 @@ class CoopTest {
             server.accept(pair.server());
             SimulatedConnection connection = new SimulatedConnection(pair.client(), () -> nanos, i);
             connection.setConditions(conditions);
-            clients.add(new GameClient(connection, DATA, "Test"));
+            clients.add(new GameClient(connection, DATA, "Test", Identity.create()));
         }
         SplitMix64 random = new SplitMix64(5);
         int[] buttons = new int[CLIENTS];

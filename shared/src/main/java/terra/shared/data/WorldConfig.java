@@ -6,7 +6,7 @@ import terra.shared.core.GameConstants;
  * Werte aus {@code data/world.json}.
  *
  * @param dayMinutes echte Minuten für einen Tag im Spiel
- * @param startHour  Uhrzeit beim Start des Servers
+ * @param startHour  Uhrzeit beim Beginn einer neuen Welt
  */
 public record WorldConfig(float dayMinutes, float startHour) {
     private static final double HOURS = 24;
@@ -15,6 +15,11 @@ public record WorldConfig(float dayMinutes, float startHour) {
     public double hourAt(int serverTick) {
         double minutes = serverTick / (GameConstants.TICKS_PER_SECOND * 60.0);
         return (startHour + minutes / dayMinutes * HOURS) % HOURS;
+    }
+
+    /** Länge eines Tages in Ticks. */
+    public int dayTicks() {
+        return Math.round(dayMinutes * 60 * GameConstants.TICKS_PER_SECOND);
     }
 
     void validate() {

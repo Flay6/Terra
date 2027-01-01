@@ -10,7 +10,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import terra.client.net.GameClient;
+import terra.client.net.Identity;
 import terra.server.core.GameServer;
+import terra.shared.base.Resources;
 import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
 import terra.shared.entity.PlayerInput;
@@ -55,6 +57,23 @@ class CoopDungeonTest {
         assertEquals(DungeonResult.DEFEATED, results.getFirst().result(), results.toString());
     }
 
+    /** Alle sehen dieselben Rohstoffe, und bei einer Niederlage fehlt die Hälfte. */
+    private static void checkLoot(GameClient client, Message.DungeonEnded first) {
+        Message.DungeonEnded own = client.lastResult();
+        assertEquals(first.found(), own.found());
+        assertEquals(first.stored(), own.stored());
+        assertEquals(first.lost(), own.lost());
+        if (own.result() == DungeonResult.DEFEATED) {
+            assertEquals(own.found().each(amount -> amount / 2), own.lost());
+        } else {
+            assertEquals(Resources.NONE, own.lost());
+            assertTrue(own.found().wood() > 0 && own.found().stone() > 0 && own.gold() > 0, own.toString());
+        }
+        assertTrue(client.purse().gold() >= own.gold(), own.toString());
+        assertTrue(client.base().stock().covers(own.stored()), own.toString());
+        assertEquals(Resources.NONE, client.haul());
+    }
+
     /** Spielt, bis ein Dungeon geschafft ist oder auf Level 100 der erste verloren. */
     private List<Message.DungeonEnded> play(int count, int level, Conditions conditions) {
         GameServer server = new GameServer(7, DATA, level);
@@ -65,7 +84,7 @@ class CoopDungeonTest {
             server.accept(pair.server());
             SimulatedConnection connection = new SimulatedConnection(pair.client(), () -> nanos, i);
             connection.setConditions(conditions);
-            GameClient client = new GameClient(connection, DATA, "Test");
+            GameClient client = new GameClient(connection, DATA, "Test", Identity.create());
             clients.add(client);
             bots.add(new DemoPlayer(client, DATA, i, level));
         }
@@ -105,6 +124,7 @@ class CoopDungeonTest {
             assertEquals(MapNode.BASE, client.progress().activeNode());
             assertEquals(results.getLast().result(), client.lastResult().result());
             assertEquals(target.id(), client.lastResult().node());
+            checkLoot(client, results.getLast());
             assertEquals(completed ? List.of(target.id()) : List.of(), client.mapProgress().completed());
             for (MapNode neighbor : client.worldMap().nodes(level + 1)) {
                 assertEquals(completed && target.next().contains(neighbor.id()) ? Status.OPEN : Status.LOCKED,

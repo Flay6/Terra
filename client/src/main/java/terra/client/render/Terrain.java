@@ -26,7 +26,8 @@ final class Terrain {
 
     Terrain(TileMap map, long seed) {
         this.map = map;
-        path = mask(EnumSet.of(TileType.PATH, TileType.GATE, TileType.SPIKES_A, TileType.SPIKES_B));
+        path = mask(EnumSet.of(TileType.PATH, TileType.GATE, TileType.SPIKES_A, TileType.SPIKES_B,
+                TileType.BUILDING));
         water = mask(EnumSet.of(TileType.WATER));
         forest = forestAround(mask(EnumSet.of(TileType.TREE)));
         warpX = new ValueNoise(seed + 101, 0);

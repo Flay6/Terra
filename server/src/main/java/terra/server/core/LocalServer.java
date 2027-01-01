@@ -19,7 +19,8 @@ import terra.shared.net.NetworkHost;
 public final class LocalServer implements AutoCloseable {
     private static final Logger LOG = System.getLogger(LocalServer.class.getName());
     private static final int MAX_CATCH_UP_TICKS = 10;
-    private static final long STOP_TIMEOUT_MILLIS = 5000;
+    /** Reicht auch für das letzte Speichern auf einer langsamen Platte. */
+    private static final long STOP_TIMEOUT_MILLIS = 25_000;
 
     private final GameServer server;
     private final Thread thread;
@@ -34,7 +35,11 @@ public final class LocalServer implements AutoCloseable {
     }
 
     public static LocalServer start(long worldSeed, GameData data, int freeLevel) {
-        LocalServer local = new LocalServer(new GameServer(worldSeed, data, freeLevel), null);
+        return start(new GameServer(worldSeed, data, freeLevel));
+    }
+
+    public static LocalServer start(GameServer server) {
+        LocalServer local = new LocalServer(server, null);
         local.thread.start();
         return local;
     }
@@ -45,8 +50,19 @@ public final class LocalServer implements AutoCloseable {
      * @throws IOException wenn der Port belegt oder nicht erlaubt ist
      */
     public static LocalServer host(long worldSeed, GameData data, int freeLevel, int port) throws IOException {
-        GameServer server = new GameServer(worldSeed, data, freeLevel);
-        LocalServer local = new LocalServer(server, NetworkHost.open(port, server::accept));
+        return host(new GameServer(worldSeed, data, freeLevel), port);
+    }
+
+    /** Wie oben. Öffnet der Port nicht, ist die Welt danach wieder geschlossen. */
+    public static LocalServer host(GameServer server, int port) throws IOException {
+        NetworkHost network;
+        try {
+            network = NetworkHost.open(port, server::accept);
+        } catch (IOException e) {
+            server.stop(DisconnectReason.SERVER_ERROR);
+            throw e;
+        }
+        LocalServer local = new LocalServer(server, network);
         local.thread.start();
         return local;
     }
@@ -88,7 +104,11 @@ public final class LocalServer implements AutoCloseable {
             LOG.log(Level.ERROR, "Server wurde durch einen Fehler beendet", e);
             reason = DisconnectReason.SERVER_ERROR;
         }
-        server.disconnectAll(reason);
+        try {
+            server.stop(reason);
+        } catch (RuntimeException e) {
+            LOG.log(Level.ERROR, "Server ließ sich nicht sauber beenden", e);
+        }
         if (network != null) {
             network.close();
         }

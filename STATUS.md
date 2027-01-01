@@ -12,8 +12,8 @@ Stand: 01.01.2027 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 | 3 | Grafik-Demo Waldszene | erledigt, OK von Basti am 01.01.2027 |
 | 4 | Kampf mit 2 Gegnertypen | erledigt, OK von Basti am 01.01.2027 |
 | 5 | Dungeon-Generator | erledigt, OK von Basti, gemergt am 01.01.2027 |
-| 6 | Unendliche Weltkarte | fertig am 01.01.2027, wartet auf OK von Basti |
-| 7 | Speichersystem und Heimatbasis | offen |
+| 6 | Unendliche Weltkarte | erledigt, OK von Basti („Ja passt alles“), gemergt am 01.01.2027 |
+| 7 | Speichersystem und Heimatbasis | fertig am 01.01.2027, wartet auf OK von Basti |
 | 8 | Beute, Inventar, Level-Ups, Fähigkeitenbaum | offen |
 | 9 | Bosse, weitere Gegner, Biome, Modifikatoren | offen |
 | 10 | Dedizierter Server, Docker, Wiederverbinden | offen |
@@ -23,27 +23,29 @@ Stand: 01.01.2027 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 
 Quelle für den Code ist seit dem 30.12.2026 das Repository https://github.com/Flay6/Terra (öffentlich). ZIPs gibt es weiterhin zum Testen unter Windows. Build-Ausgaben gehören nicht ins Repository, `referenz.png` auch nicht, solange die Rechte am Bild ungeklärt sind.
 
-## Stand des Codes (Meilenstein 6)
+## Stand des Codes (Meilenstein 7)
 
 **Starten** (Windows, Java 21 oder neuer, im Projektordner; der erste Start lädt Gradle und Bibliotheken):
 
 | Befehl | Wirkung |
 |---|---|
-| `.\gradlew.bat run` | Startmenü: Einzelspieler, Koop hosten, Beitreten |
-| `.\gradlew.bat runCoop` | lokaler Server und 2 Clients in Fenstern nebeneinander (Port 47810, Ausgaben in `client/build/coop`) |
-| `.\gradlew.bat runServer --args="--port=47800 --seed=42 --level=1"` | nur der Server ohne Grafik, Ende mit `stop` oder Strg+C |
+| `.\gradlew.bat run` | Startmenü: Einzelspieler, Koop hosten (beide mit Weltauswahl), Beitreten |
+| `.\gradlew.bat runCoop` | lokaler Server und 2 Clients in Fenstern nebeneinander (Port 47810, Ausgaben und eigene Spielstände in `client/build/coop`) |
+| `.\gradlew.bat runServer --args="--port=47800 --world=meine-welt"` | nur der Server ohne Grafik, Ende mit `stop` oder Strg+C. Weitere Optionen: `--home=Ordner`, für neue Welten `--seed=Zahl` und `--level=Zahl` |
 | `.\gradlew.bat build` | bauen und alle Tests ausführen |
-| `.\gradlew.bat benchmark` | 26 Szenen abspielen, in 5 davon kämpft die Figur selbstständig, 7 zeigen die Weltkarte, 6 die Raumtypen im Dungeon, FPS messen, Bilder in `client/build/benchmark` speichern (rund 2 Minuten) |
+| `.\gradlew.bat benchmark` | 28 Szenen abspielen, in 5 davon kämpft die Figur selbstständig, 7 zeigen die Weltkarte, 6 die Raumtypen im Dungeon, 2 das Ausbaufenster, FPS messen, Bilder in `client/build/benchmark` speichern (rund 2 Minuten) |
 | `.\gradlew.bat generateArt` | alle PNGs in `assets/sprites` neu zeichnen, überschreibt eigene Bilder |
 
-Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--seed=Zahl`, `--level=Zahl` (auf der Weltkarte ist bis zu diesem Level alles offen), `--name=Name`, `--window=640x360+20+60`, `--quality=low|medium|high`, `--benchmark=Ordner`. Ohne die ersten drei erscheint das Menü.
+Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--world=1` bis `5` (nur mit `--single` oder `--host`; ohne diese Option wird dort nicht gespeichert), `--home=Ordner` (statt `.terra` im Benutzerordner), `--seed=Zahl` und `--level=Zahl` (nur für neue Welten; auf der Weltkarte ist bis zu diesem Level alles offen), `--name=Name`, `--window=640x360+20+60`, `--quality=low|medium|high`, `--benchmark=Ordner`. Ohne die ersten drei erscheint das Menü.
 
-**Tasten:** WASD bewegen, Maus zielen, Linksklick Angriff (gedrückt halten wiederholt), Rechtsklick Spezialangriff, Leertaste Ausweichrolle, E benutzen (Portal, Truhe, Rune) oder halten, um einem Mitspieler aufzuhelfen, M Weltkarte ansehen, R und N auf die Bereit-Abfrage antworten, Q Waffe wechseln, F1 Hilfe, F3 Infos (FPS, Sprites, Uhrzeit, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F5 Grafikmenü (Stufe, Uhrzeit, Ort, jeder Effekt einzeln), F11 Vollbild, Esc zurück zum Menü.
+**Tasten:** WASD bewegen, Maus zielen, Linksklick Angriff (gedrückt halten wiederholt), Rechtsklick Spezialangriff, Leertaste Ausweichrolle, E benutzen (Portal, Gebäude, Truhe, Rune) oder halten, um einem Mitspieler aufzuhelfen, B am Portal das Portal ausbauen, F Heiltrank trinken, M Weltkarte ansehen, R und N auf die Bereit-Abfrage antworten, Q Waffe wechseln, F1 Hilfe, F3 Infos (FPS, Sprites, Uhrzeit, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F5 Grafikmenü (Stufe, Uhrzeit, Ort, jeder Effekt einzeln), F11 Vollbild, Esc zurück zum Menü.
+
+**Gebäude:** E davor öffnet das Fenster. W/S, Pfeiltasten oder Maus wählen, E, Enter oder Klick führt aus, Esc schließt. In der Weltauswahl löscht Entf eine Welt nach Rückfrage.
 
 **Weltkarte:** E am Portal öffnet sie zum Aufbrechen, M überall in der Basis zum Ansehen. Ziehen oder WASD verschiebt, Mausrad oder + und - zoomt, Klick oder Pfeiltasten wählen einen Knoten. Aufbrechen mit E, Enter, dem Knopf oder einem zweiten Klick auf den Knoten. Rechtsklick zeigt ihn der Gruppe, C springt zum nächsten offenen Ziel, Esc oder M schließt.
 
 **Was es gibt**
-- `shared`: fester Zeitschritt, SplitMix64, Testkarte aus Seed mit Hainen, Lichtungen und Fackeln (`TestMapGenerator`), Kollision, `PlayerMovement`, Uhrzeit aus dem Server-Tick (`WorldConfig`, `data/world.json`), Nachrichten und Codec. Transport: `MemoryConnection` (Singleplayer), `NetworkClient`, `NetworkHost` und `NetworkConnection` (Netty), `SimulatedConnection` (Ping, Schwankung, Verlust).
+- `shared`: fester Zeitschritt, SplitMix64, Karte der Basis aus Seed mit festen Bauplätzen, Hainen und Fackeln (`BaseMapGenerator`), Kollision, `PlayerMovement`, Uhrzeit aus dem Server-Tick (`WorldConfig`, `data/world.json`), Nachrichten und Codec. Transport: `MemoryConnection` (Singleplayer), `NetworkClient`, `NetworkHost` und `NetworkConnection` (Netty), `SimulatedConnection` (Ping, Schwankung, Verlust).
 - Kampf in `shared`: Regeln der Figur mit Angriff, Rolle, Ausdauer und Mana (`PlayerMovement`), Formeln (`Balancing`), Trefferprüfung (`HitTest`), A*-Suche (`Pathfinder`), Winkel als Ganzzahl (`Angles`), Daten in `player.json`, `weapons.json`, `projectiles.json`, `enemies.json`, `balancing.json`.
 - Kampf in `server`: `Battle` (Treffer, Schaden, Geschosse, Wiederbelebung, Niederlage), `Enemy` (Zustandsautomat), `Camp` (Gegnerlager), `Interest` (was ein Spieler sehen kann).
 - Kampf in `client`: `Shots` (Geschosse), `BattleView` (Spielstand in Bilder übersetzen), `Hud`, `PlayerControls` und `ActionBuffer` (Eingabe), `DemoPlayer` (spielt selbst, für Messung und Tests).
@@ -54,6 +56,9 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 - Dungeons in `client`: `DungeonHud`, dazu Tore, Stacheln, Truhen, Runen und Portale in `Scenery` und `WorldRenderer`.
 - Weltkarte in `shared/world`: `WorldMap` (Knoten und Wege aus dem Seed), `MapNode`, `NodeType`, `MapProgress` (was geschafft und offen ist). Werte in `data/worldmap.json`.
 - Weltkarte in `client`: `WorldMapView` (Ausschnitt, Zoom, Auswahl, ohne Grafik testbar), `WorldMapScreen` (Zeichnen), `MapArt`, `MapInput` (Maus).
+- Basis in `shared/base`: `Resources`, `BuildingType` (mit Bauplatz), `BaseState`, `BaseRules` (Kosten, Wirkungen, Handel, warum etwas nicht geht). Server und Anzeige benutzen dieselben Regeln. Werte in `data/base.json` und `data/loot.json`.
+- Basis und Speichern in `server`: `HomeBase` (Ausbau, Handel, Tränke), `LootTable` (Gold und Rohstoffe), Paket `save` mit `Worlds`, `WorldFolder`, `SaveFiles`, `WorldSave`, `CharacterSave`, `UnsavedWorld` (Welt ohne Dateien, für Messung und Tests).
+- Basis in `client`: `WorldMenu` (Weltauswahl), `BasePanel` und `BaseHud`, `Identity` und `IdentityFile` (Kennung und Schlüssel).
 - `client/src/art`: zeichnet alle Sprites per Code. Gehört nicht zum ausgelieferten Spiel.
 
 **Was bewusst noch fehlt**
@@ -61,16 +66,14 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 | Punkt | Geplant für |
 |---|---|
 | Nahtloser Boden für sehr große Karten (bisher ein Bild je Karte) | nur nötig, falls Karten größer werden als etwa 250x250 Tiles. Dungeons sind höchstens 216x105 |
-| Identität mit Schlüsselpaar | Meilenstein 7, zusammen mit den gespeicherten Charakteren |
 | Eigene Landschaft und Gegner je Biom (Dungeons haben bisher nur Licht und Namen ihres Bioms) | Meilenstein 9 |
 | Wiederverbinden, Passwort, Kicken, einstellbares Spielerlimit | Meilenstein 10 |
 | Grafikeinstellungen speichern, LAN-Suche, gespeicherter Name, Lobby, Pause im Singleplayer | Meilenstein 11 |
-| Fortschritt auf der Weltkarte speichern (bisher weg, sobald der Server endet), Verlust von Rohstoffen bei Niederlage | Meilenstein 7 |
-| Händler-Knoten mit Waren (bisher ein normaler Dungeon), Inhalt der Truhen (bisher volles Leben, Ausdauer und Mana) | Meilenstein 8 |
-| Echte Bosse (bisher zähere Gegner auf jedem 10. Level), neue Modifikatoren beim Wiederholen der Biome | Meilenstein 9 |
+| Ausrüstung in der Schmiede herstellen und verbessern (bisher nur mehr Schaden), Ausrüstung beim Händler, Tauschen zwischen Spielern | Meilenstein 8 |
+| Händler-Knoten mit Waren (bisher ein normaler Dungeon), Ausrüstung in Truhen (bisher Gold, Rohstoffe, volles Leben, Ausdauer und Mana) | Meilenstein 8 |
+| Echte Bosse (bisher zähere Gegner auf jedem 10. Level, sie geben schon Bosskerne), neue Modifikatoren beim Wiederholen der Biome | Meilenstein 9 |
 | Minimap | Meilenstein 11 |
 | Fähigkeiten auf 1 bis 4, XP, Waffen als Gegenstände (bisher Wechsel mit Q) | Meilenstein 8 |
-| Tränke (bisher heilt die Figur nach 5 s ohne Treffer von selbst) | Meilenstein 7 mit dem Alchemisten |
 | Geräusche bei Treffern | Meilenstein 11 |
 
 **Kampf im Überblick**
@@ -92,7 +95,7 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 
 **Dungeons im Überblick**
 
-- Das Portal steht 4 Tiles über dem Startpunkt der Landschaft, die vorläufig die Basis ersetzt. Wer allein spielt, bricht sofort auf. Im Koop fragt das Spiel alle in der Basis, nach 30 s oder bei einem Nein verfällt die Abfrage.
+- Das Portal steht 4 Tiles über dem Startpunkt der Basis. Wer allein spielt, bricht sofort auf. Im Koop fragt das Spiel alle in der Basis, nach 30 s oder bei einem Nein verfällt die Abfrage.
 - 7 Räume auf Level 1, alle 3 Level einer mehr, höchstens 18. Alle fünf Raumtypen kommen in jedem Dungeon vor.
 
 | Raum | Aufgabe |
@@ -106,6 +109,31 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 - Zurück geht es nur gemeinsam, auch beim Abbruch durch das Portal am Start. Ein geschaffter Dungeon schaltet seine Nachbarn auf der Weltkarte frei, für alle auf dem Server.
 - Nach 30 s am Boden ist man im Dungeon ausgeschieden und schaut einem Mitspieler zu. Liegt die ganze Gruppe 3 s, endet der Dungeon als Niederlage.
 - Wer während eines Dungeons beitritt, wartet in der Basis.
+
+**Basis im Überblick**
+
+Ausbau kostet Gold des Spielers, der baut, und Rohstoffe aus dem gemeinsamen Lager. Ab Stufe 6 kommen Bosskerne dazu. Jede Stufe kostet das 1,45-Fache der vorigen, höchste Stufe ist 10. Im Koop darf jeder ausbauen.
+
+| Gebäude | Wirkung |
+|---|---|
+| Schmiede | +4 % Schaden je Stufe für alle (vorläufig, bis es Ausrüstung gibt) |
+| Alchemist | verkauft Heiltränke. Höhere Stufen: mehr tragen, mehr Heilung |
+| Lager | 120 Plätze je Rohstoff, jede Stufe das 1,5-Fache |
+| Trainingsplatz | +5 % Leben und +2 Verteidigung je Stufe für alle |
+| Händler | kauft und verkauft Rohstoffe, bessere Preise je Stufe. Der Erlös wird an alle verteilt |
+| Portal | +4 % Rohstoffe aus Dungeons je Stufe über 1 |
+
+- Gold und Rohstoffe gibt es nur in Dungeons: von Gegnern, aus Truhen und am Ziel. Das Biom bestimmt, was häufiger ist. Bosskerne gibt es am Ziel von Boss-Dungeons.
+- Rohstoffe landen erst beim Verlassen des Dungeons im Lager. Bei einer Niederlage sind 50 % davon verloren, Gold bleibt. Was nicht ins Lager passt, verfällt, die Auswertung zeigt es an.
+- Gold und Tränke gehören jedem Charakter einzeln, Rohstoffe und Gebäude der ganzen Gruppe.
+
+**Speichern im Überblick**
+
+- Fünf Plätze im Menü, der eigene Server benutzt Welten mit Namen. Gespeichert wird nur vom Server: in der Basis höchstens alle 5 s und nur bei Änderungen, nach jedem Dungeon, wenn ein Spieler geht und beim Beenden.
+- Wer das Spiel mitten im Dungeon verlässt, verliert die dort gesammelten Rohstoffe.
+- Jede Datei entsteht erst als temporäre Datei und ersetzt dann die alte, die als `.bak` bleibt. Ist eine Datei beschädigt, nimmt der Server das Backup.
+- Eine Welt kann nur einmal gleichzeitig geöffnet sein. Welten aus neueren Versionen und beschädigte Welten öffnet das Spiel nicht und überschreibt sie auch nicht.
+- Ein Charakter entsteht als Datei erst, wenn er etwas hat (Gold, Trank oder andere Waffe).
 
 **Weltkarte im Überblick**
 
@@ -125,7 +153,7 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 - Im Koop sehen alle dieselbe Karte. Rechtsklick markiert einen Knoten 8 s lang in der Farbe des Spielers. Aufbrechen darf jeder am Portal, danach kommt die Bereit-Abfrage, auch über der offenen Karte.
 - Die Karte hält das Spiel nicht an. Sie schließt sich, wenn die Figur getroffen wird oder den Ort wechselt.
 
-**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle 212 Tests. Sie prüfen auf der Weltkarte gleiche Karte bei gleichem Seed, Erreichbarkeit, Umgehbarkeit, Freischaltung, Ablehnung gesperrter oder erfundener Knoten und die Ansicht bis Level 1.000.000. Ein einzelner Client und 4 Clients (perfekte Leitung sowie 150 ms Ping und 2 % Verlust) spielen selbstständig vom Portal bis zurück in die Basis, danach ist der Knoten bei allen geschafft. Im echten Fenster mit Maus und Tastatur: Karte öffnen, ziehen, zoomen, auswählen, am Portal aufbrechen; mit `runCoop` zeigen, Bereit-Abfrage über der Karte und gemeinsamer Aufbruch. Die Karte nach einem geschafften Dungeon ist auf einem Bild aus `benchmark` geprüft, den Dungeon hat dort der `DemoPlayer` gespielt. Gemessen ohne Bildsynchronisation: Weltkarte rund 1150 bis 1300 FPS, Dungeon auf Hoch rund 830 bis 1200. Beim Betreten eines Dungeons gibt es einmalig rund 0,2 s Pause, weil die neue Landschaft entsteht. **Nicht getestet:** wie sich Kampf, Elite- und Boss-Dungeons für Menschen anfühlen und ob sie zu leicht oder zu schwer sind, Touchpad, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
+**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle 245 Tests. Neu geprüft sind Kosten und Wirkungen der Gebäude, Speichern und Laden, beschädigte und neuere Dateien, Anmeldung mit falschem Schlüssel, ungültige Ausbau- und Handelswünsche, und 4 Clients bei 150 ms Ping und 2 % Verlust, die gemeinsam ausbauen und nach einem Neustart alles wiederfinden. Im echten Fenster, per Skript mit Tasten und Mausklicks bedient: neue Welt anlegen, Schmiede und Alchemist bauen, Tränke kaufen, beenden, wieder laden, Welt löschen, Dungeon abbrechen; Hosten und Beitreten mit zwei Fenstern; `runCoop` mit Bereit-Abfrage, gemeinsamem Aufbruch und Speichern am Ende. Für das Bauen waren Gold und Rohstoffe in den Testdateien vorgegeben. Gemessen ohne Bildsynchronisation: Basis auf Hoch rund 1500 bis 1670 FPS, Dungeon rund 930 bis 1320, beim Betreten eines Dungeons weiter einmalig rund 0,2 s Pause. **Nicht getestet:** einen Dungeon von Hand gewinnen oder verlieren und die Beute im Fenster ablesen (das machen bisher nur die automatischen Tests), ob Preise und Beute Spaß machen, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
 
 ## Technik und Versionen
 
@@ -219,7 +247,7 @@ Standardport 47800 für TCP und UDP (gleiche Nummer), LAN-Suche auf UDP 47801. B
 
 ### Anmeldung
 
-Zielbild. Umgesetzt sind bisher Schritt 1 (Protokollversion, Prüfsumme der Spieldaten, dazu der Name), das Spielerlimit und die Sitzungsnummer; Nonce, Signatur und Passwort fehlen noch.
+Umgesetzt bis auf das Passwort (Meilenstein 10). Kennung, öffentlicher Schlüssel und Name stehen schon in der ersten Nachricht, Schritt 3 enthält nur noch die Signatur.
 
 1. Client sendet Protokollversion, Spielversion und Prüfsumme der Spieldaten. Bei Abweichung kommt eine verständliche Meldung.
 2. Server sendet eine Zufallszahl (Nonce).
@@ -227,7 +255,7 @@ Zielbild. Umgesetzt sind bisher Schritt 1 (Protokollversion, Prüfsumme der Spie
 4. Server prüft Passwort, Spielerlimit und Signatur und sendet Welt-Seed, Fortschritt und eine zufällige Sitzungsnummer.
 5. Der Client meldet sich mit der Sitzungsnummer über UDP. Pakete ohne gültige Nummer werden verworfen.
 
-**Identität:** zufällige Kennung plus Ed25519-Schlüsselpaar (in Java 21 enthalten). Der geheime Schlüssel verlässt den PC nie; der Server speichert nur den öffentlichen.
+**Identität:** zufällige Kennung plus Ed25519-Schlüsselpaar (in Java 21 enthalten). Der geheime Schlüssel verlässt den PC nie; der Server speichert nur den öffentlichen. Ein zweites Fenster auf demselben PC bekommt eine eigene Identität (`identity-2.json`), denn jeder Charakter kann nur einmal im Spiel sein.
 
 ### Bewegung und Zustand
 
@@ -253,6 +281,7 @@ Zielbild. Umgesetzt sind bisher Schritt 1 (Protokollversion, Prüfsumme der Spie
 
 - Beitritt über das Internet braucht beim Host eine Portfreigabe (TCP und UDP) oder ein VPN. Ein Vermittlungsserver ist nicht vorgesehen.
 - Die LAN-Suche findet einen Docker-Server nur mit Host-Netzwerk. Beitritt per IP geht immer.
+- Die Anmeldung schützt nicht vor jemandem, der den Datenverkehr unterwegs abfängt und weiterreicht.
 - Der Datenverkehr ist nicht verschlüsselt. Geheime Schlüssel und Passwort werden aber nicht im Klartext übertragen.
 
 ## Ordnerstruktur
@@ -300,10 +329,10 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 
 ```
 .terra/
-├─ identity.json                Kennung und geheimer Schlüssel
-├─ settings.json
-└─ worlds/<welt-id>/
-   ├─ world.json, world.json.bak
+├─ identity.json                Kennung und geheimer Schlüssel, identity-2.json für ein zweites Fenster
+├─ settings.json                erst ab Meilenstein 11
+└─ worlds/<welt-id>/            world-1 bis world-5 aus dem Menü
+   ├─ world.json, world.json.bak   Seed, generatorVersion, geschaffte Knoten, Gebäude, Rohstoffe, Uhrzeit
    └─ characters/<spieler-id>.json, .bak
 ```
 
@@ -344,13 +373,18 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 33. Die Karte entsteht in Abschnitten von 10 Leveln, höchstens 12 bleiben im Speicher. Jeder Abschnitt lässt sich einzeln erzeugen.
 34. Beim Zoomen ändern sich nur die Abstände, die Bilder bleiben 1:1 scharf. Klein herausgezoomt gibt es eigene kleine Zeichen.
 
+35. Protokollversion 7: Anmeldung mit Signatur, Zustand der Basis, Gold, Tränke, Beute und Handel.
+36. Das Gold für den Ausbau zahlt, wer baut, die Rohstoffe kommen aus dem gemeinsamen Lager. Bestätigen zwei Spieler denselben Ausbau gleichzeitig, gilt nur einer, der andere zahlt nichts.
+37. Lässt sich die eigene `identity.json` nicht lesen, startet das Spiel keine neue Identität, sondern meldet es. Sonst wären alle Charaktere still verloren.
+38. Ein fremder Schlüssel zu einer bekannten Kennung wird abgelehnt.
+
 ## Offene Punkte
 
 | Punkt | Bis | Empfehlung |
 |---|---|---|
 | Projektordner auf dem PC | – | Code liegt im Repository, zum Testen gibt es eine ZIP |
 | Schrift: bisher die Standardschrift aus libGDX | Meilenstein 11 | eigene Pixelschrift |
-| Stimmen Schwierigkeit und Länge der Dungeons? | laufend | Basti entscheidet beim Spielen. Alle Werte stehen in `shared/src/main/resources/data` |
+| Stimmen Schwierigkeit und Länge der Dungeons, Kosten der Gebäude und Menge der Beute? | laufend | Basti entscheidet beim Spielen. Alle Werte stehen in `shared/src/main/resources/data` |
 | Stilvorlage `referenz.png` | – | Das Bild liegt in den Projektdateien unter `terra/referenz.png`, nicht im Repository; nur als Stilvorlage, nicht als Asset verwenden |
 
 ## Bekannte Fehler
@@ -359,4 +393,4 @@ Keine bekannt. Mit Java 26 meldet LWJGL beim Start `Unsupported JNI version dete
 
 ## Nächster Schritt
 
-Nach Bastis OK Meilenstein 7 in einem neuen Chat: Speichersystem und Heimatbasis mit Rohstoffen und Ausbau. Gespeichert werden von der Weltkarte nur Seed und geschaffte Knoten (`MapProgress.completed`).
+Nach Bastis OK Meilenstein 8 in einem neuen Chat: Beute, Inventar, Level-Ups und Fähigkeitenbaum. Dabei Schmiede und Händler um Ausrüstung erweitern und `CharacterSave` um die neuen Werte, mit höherer Versionsnummer und Übernahme alter Dateien.
