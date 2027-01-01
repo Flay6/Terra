@@ -7,6 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import terra.client.render.Quality;
+import terra.shared.net.MessageCodec;
 import terra.shared.net.PlayerNames;
 import terra.shared.net.ServerAddress;
 
@@ -15,11 +16,12 @@ import terra.shared.net.ServerAddress;
  *
  * @param address Server beim Beitreten, sonst nur Vorgabe für das Menü
  * @param port    Port beim Hosten
+ * @param level   höchstes freigeschaltetes Dungeon-Level (Einzelspieler und Hosten)
  * @param window    Fensterlage oder {@code null} für die Vorgabe
  * @param quality   Grafikstufe beim Start
  * @param benchmark Ordner für Messwerte und Bilder oder {@code null} für ein normales Spiel
  */
-record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, String name, Window window,
+record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, int level, String name, Window window,
                      Quality quality, Path benchmark) {
     static final String USAGE = """
             Erlaubte Optionen:
@@ -27,6 +29,7 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
               --host[=<Port>]      direkt hosten (Standardport 47800)
               --join=<IP[:Port]>   direkt beitreten
               --seed=<Zahl>        feste Karte (Einzelspieler und Hosten)
+              --level=<Zahl>       Dungeons bis zu diesem Level freischalten (Einzelspieler und Hosten)
               --name=<Name>        Spielername
               --window=<Breite>x<Höhe>+<X>+<Y>
               --quality=<Stufe>    Grafikstufe low, medium oder high
@@ -48,6 +51,7 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
         ServerAddress address = new ServerAddress("127.0.0.1", ServerAddress.DEFAULT_PORT);
         int port = ServerAddress.DEFAULT_PORT;
         long seed = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
+        int level = 1;
         String name = PlayerNames.DEFAULT;
         Window window = null;
         Quality quality = Quality.HIGH;
@@ -67,6 +71,7 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
                     address = ServerAddress.parse(required(option, value));
                 }
                 case "--seed" -> seed = parseSeed(required(option, value));
+                case "--level" -> level = MessageCodec.parseLevel(required(option, value));
                 case "--name" -> name = parseName(required(option, value));
                 case "--window" -> window = parseWindow(required(option, value));
                 case "--quality" -> quality = parseQuality(required(option, value));
@@ -77,7 +82,7 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, Stri
         if (benchmark != null && mode == Mode.MENU) {
             mode = Mode.SINGLE;
         }
-        return new LaunchOptions(mode, address, port, seed, name, window, quality, benchmark);
+        return new LaunchOptions(mode, address, port, seed, level, name, window, quality, benchmark);
     }
 
     private static Mode choose(Mode current, Mode wanted) {

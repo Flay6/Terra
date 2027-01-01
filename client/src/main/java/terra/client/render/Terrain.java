@@ -1,5 +1,8 @@
 package terra.client.render;
 
+import java.util.EnumSet;
+import java.util.Set;
+
 import terra.shared.core.GameConstants;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
@@ -23,9 +26,9 @@ final class Terrain {
 
     Terrain(TileMap map, long seed) {
         this.map = map;
-        path = mask(TileType.PATH);
-        water = mask(TileType.WATER);
-        forest = forestAround(mask(TileType.TREE));
+        path = mask(EnumSet.of(TileType.PATH, TileType.GATE, TileType.SPIKES_A, TileType.SPIKES_B));
+        water = mask(EnumSet.of(TileType.WATER));
+        forest = forestAround(mask(EnumSet.of(TileType.TREE)));
         warpX = new ValueNoise(seed + 101, 0);
         warpY = new ValueNoise(seed + 102, 0);
         meadow = new ValueNoise(seed + 103, 0);
@@ -73,10 +76,10 @@ final class Terrain {
         return field[Math.clamp(y, 0, map.height() - 1) * map.width() + Math.clamp(x, 0, map.width() - 1)];
     }
 
-    private float[] mask(TileType type) {
+    private float[] mask(Set<TileType> types) {
         float[] field = new float[map.width() * map.height()];
         for (int i = 0; i < field.length; i++) {
-            field[i] = map.get(i % map.width(), i / map.width()) == type ? 1 : 0;
+            field[i] = types.contains(map.get(i % map.width(), i / map.width())) ? 1 : 0;
         }
         return field;
     }

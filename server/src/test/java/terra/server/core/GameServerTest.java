@@ -35,9 +35,12 @@ class GameServerTest {
     @Test
     void welcomesClientWithSeedAndChecksum() throws ProtocolException {
         Connection client = join();
-        Message.Welcome welcome = assertInstanceOf(Message.Welcome.class, receive(client).getFirst());
+        List<Message.FromServer> messages = receive(client);
+        Message.Welcome welcome = assertInstanceOf(Message.Welcome.class, messages.getFirst());
         assertEquals(42, welcome.worldSeed());
-        assertEquals(TestMapGenerator.generate(42).checksum(), welcome.mapChecksum());
+        Message.EnterArea area = area(messages);
+        assertEquals(0, area.level());
+        assertEquals(TestMapGenerator.generate(42).checksum(), area.mapChecksum());
     }
 
     @Test
@@ -61,7 +64,7 @@ class GameServerTest {
         assertDisconnected(twice, DisconnectReason.INVALID_MESSAGE);
 
         Connection garbage = join();
-        garbage.send(new byte[] {2, 0, 0, 0, 0, 1, 0, 0, 0, 1, 127}, Delivery.UNRELIABLE);
+        garbage.send(new byte[] {2, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 127}, Delivery.UNRELIABLE);
         server.tick();
         assertDisconnected(garbage, DisconnectReason.INVALID_MESSAGE);
     }
@@ -77,7 +80,7 @@ class GameServerTest {
     @Test
     void confirmsProcessedInputAndMovesPlayer() throws ProtocolException {
         Connection client = join();
-        PlayerState start = ((Message.Welcome) receive(client).getFirst()).state();
+        PlayerState start = area(receive(client)).state();
         for (int sequence = 1; sequence <= 10; sequence++) {
             send(client, inputs(sequence, InputButtons.RIGHT));
             server.tick();
@@ -91,7 +94,7 @@ class GameServerTest {
     @Test
     void floodingInputsDoesNotMakePlayerFaster() throws ProtocolException {
         Connection client = join();
-        PlayerState start = ((Message.Welcome) receive(client).getFirst()).state();
+        PlayerState start = area(receive(client)).state();
         int sequence = 1;
         int ticks = 60;
         for (int tick = 0; tick < ticks; tick++) {
@@ -108,7 +111,7 @@ class GameServerTest {
     @Test
     void repeatedSequenceIsIgnored() throws ProtocolException {
         Connection client = join();
-        PlayerState start = ((Message.Welcome) receive(client).getFirst()).state();
+        PlayerState start = area(receive(client)).state();
         for (int i = 0; i < 10; i++) {
             send(client, inputs(1, InputButtons.RIGHT));
             server.tick();
@@ -173,7 +176,7 @@ class GameServerTest {
                 other.accept(pair.server());
                 send(pair.client(), hello("Anna"));
                 other.tick();
-                PlayerState state = ((Message.Welcome) receive(pair.client()).getFirst()).state();
+                PlayerState state = area(receive(pair.client())).state();
                 assertTrue(spots.add(state));
                 assertFalse(map.isSolid((int) state.x() / 16, (int) state.y() / 16));
             }
@@ -189,7 +192,7 @@ class GameServerTest {
         assertEquals(0, full.baseTick());
         assertEquals(2, full.players().changed().size());
 
-        send(first, new Message.Inputs(full.tick(), List.of(new Message.Input(1, PlayerInput.NONE))));
+        send(first, new Message.Inputs(1, full.tick(), List.of(new Message.Input(1, PlayerInput.NONE))));
         server.tick();
         server.tick();
         Message.Snapshot unchanged = lastSnapshot(first);
@@ -202,7 +205,7 @@ class GameServerTest {
         assertEquals(List.of(2), lastSnapshot(first).players().removed());
 
         // Eine erfundene Bestätigung darf nichts ändern, eine veraltete führt zum vollständigen Stand.
-        send(first, new Message.Inputs(1_000_000, List.of(new Message.Input(2, PlayerInput.NONE))));
+        send(first, new Message.Inputs(1, 1_000_000, List.of(new Message.Input(2, PlayerInput.NONE))));
         for (int tick = 0; tick < 200; tick++) {
             server.tick();
             receive(first);
@@ -243,13 +246,18 @@ class GameServerTest {
     }
 
     private static Message.Inputs inputs(int sequence, int buttons) {
-        return new Message.Inputs(0, List.of(new Message.Input(sequence, PlayerInput.keys(buttons))));
+        return new Message.Inputs(1, 0, List.of(new Message.Input(sequence, PlayerInput.keys(buttons))));
     }
 
     /** Einzige Figur eines vollständigen Updates. */
     private static PlayerState state(Message.Snapshot snapshot) {
         assertEquals(0, snapshot.baseTick());
         return snapshot.players().changed().values().iterator().next();
+    }
+
+    private static Message.EnterArea area(List<Message.FromServer> messages) {
+        return messages.stream().filter(Message.EnterArea.class::isInstance).map(Message.EnterArea.class::cast)
+                .reduce((first, second) -> second).orElseThrow();
     }
 
     private static void send(Connection client, Message.FromClient message) {

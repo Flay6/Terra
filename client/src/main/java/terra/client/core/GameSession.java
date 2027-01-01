@@ -31,13 +31,13 @@ final class GameSession implements AutoCloseable {
                 : new ServerAddress(LocalAddresses.find(), server.port());
     }
 
-    static GameSession single(GameData data, String name, long seed) {
-        LocalServer server = LocalServer.start(seed, data);
+    static GameSession single(GameData data, String name, long seed, int level) {
+        LocalServer server = LocalServer.start(seed, data, level);
         return new GameSession(server, server.connect(), data, name);
     }
 
-    static GameSession host(GameData data, String name, long seed, int port) throws IOException {
-        LocalServer server = LocalServer.host(seed, data, port);
+    static GameSession host(GameData data, String name, long seed, int level, int port) throws IOException {
+        LocalServer server = LocalServer.host(seed, data, level, port);
         return new GameSession(server, server.connect(), data, name);
     }
 

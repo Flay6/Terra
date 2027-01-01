@@ -6,17 +6,23 @@ import java.util.concurrent.ThreadLocalRandom;
 
 import terra.shared.data.GameData;
 import terra.shared.net.LocalAddresses;
+import terra.shared.net.MessageCodec;
 import terra.shared.net.ServerAddress;
 
-/** Startpunkt des Servers ohne Grafik. Optionen: {@code --port=<Zahl>} und {@code --seed=<Zahl>}. */
+/**
+ * Startpunkt des Servers ohne Grafik. Optionen: {@code --port=<Zahl>}, {@code --seed=<Zahl>} und
+ * {@code --level=<Zahl>} für das höchste freigeschaltete Dungeon-Level.
+ */
 public final class ServerLauncher {
     private static final String PORT_OPTION = "--port=";
     private static final String SEED_OPTION = "--seed=";
+    private static final String LEVEL_OPTION = "--level=";
 
-    record Options(int port, long seed) {
+    record Options(int port, long seed, int level) {
         static Options parse(String[] args) {
             int port = ServerAddress.DEFAULT_PORT;
             long seed = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
+            int level = 1;
             for (String argument : args) {
                 if (argument.startsWith(PORT_OPTION)) {
                     port = ServerAddress.parsePort(argument.substring(PORT_OPTION.length()));
@@ -27,12 +33,14 @@ public final class ServerLauncher {
                     } catch (NumberFormatException e) {
                         throw new IllegalArgumentException("Seed muss eine ganze Zahl sein: " + value, e);
                     }
+                } else if (argument.startsWith(LEVEL_OPTION)) {
+                    level = MessageCodec.parseLevel(argument.substring(LEVEL_OPTION.length()));
                 } else {
                     throw new IllegalArgumentException("Unbekannte Option: " + argument
-                            + " (erlaubt: --port=<Zahl>, --seed=<Zahl>)");
+                            + " (erlaubt: --port=<Zahl>, --seed=<Zahl>, --level=<Zahl>)");
                 }
             }
-            return new Options(port, seed);
+            return new Options(port, seed, level);
         }
     }
 
@@ -50,7 +58,7 @@ public final class ServerLauncher {
         }
         LocalServer server;
         try {
-            server = LocalServer.host(options.seed(), GameData.load(), options.port());
+            server = LocalServer.host(options.seed(), GameData.load(), options.level(), options.port());
         } catch (IOException e) {
             System.err.println("Port " + options.port() + " ist belegt oder nicht erlaubt.");
             System.exit(1);

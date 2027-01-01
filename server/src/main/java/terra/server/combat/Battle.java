@@ -39,8 +39,8 @@ public final class Battle implements EnemyWorld {
     static final int MAX_REWIND_TICKS = 24;
     private static final long STREAM_CAMPS = 20;
     private static final long STREAM_FIGHT = 21;
-    /** Bis es Dungeons mit eigenem Level gibt, haben alle Gegner dieses. */
-    private static final int LEVEL = 1;
+    /** Level der Gegner außerhalb der Dungeons. */
+    private static final int OUTSIDE_LEVEL = 1;
 
     private final TileMap map;
     private final GameData data;
@@ -48,7 +48,11 @@ public final class Battle implements EnemyWorld {
     private final Balancing balancing;
     private final Pathfinder pathfinder;
     private final SplitMix64 random;
+    private final int level;
+    /** Im Dungeon kehrt niemand an den Startpunkt zurück, sondern schaut zu. */
+    private final boolean dungeon;
     private final List<Camp> camps;
+    private final List<EnemyGroup> groups = new ArrayList<>();
     private final List<Enemy> enemies = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
     private final ArrayDeque<Projectile> unusedProjectiles = new ArrayDeque<>();
@@ -59,15 +63,32 @@ public final class Battle implements EnemyWorld {
     private int nextProjectileId = 1;
     private int scaledForPlayers = 1;
     private int defeatTicks;
+    private boolean defeated;
+    private int kills;
 
+    /** Kampf auf der Landschaft mit Lagern, die immer wieder nachwachsen. */
     public Battle(TileMap map, GameData data, PlayerMovement movement, long seed) {
+        this(map, data, movement, seed, OUTSIDE_LEVEL, false,
+                Camp.place(map, data.balancing().camps(), SplitMix64.stream(seed, STREAM_CAMPS)));
+    }
+
+    /** Kampf im Dungeon. Die Gegner kommen mit {@link #addGroup} dazu. */
+    public static Battle inDungeon(TileMap map, GameData data, PlayerMovement movement, long seed, int level) {
+        return new Battle(map, data, movement, seed, level, true, List.of());
+    }
+
+    private Battle(TileMap map, GameData data, PlayerMovement movement, long seed, int level, boolean dungeon,
+                   List<Camp> camps) {
         this.map = map;
         this.data = data;
         this.movement = movement;
         this.balancing = new Balancing(data.balancing());
         this.pathfinder = new Pathfinder(map);
         this.random = SplitMix64.stream(seed, STREAM_FIGHT);
-        this.camps = Camp.place(map, data.balancing().camps(), SplitMix64.stream(seed, STREAM_CAMPS));
+        this.level = level;
+        this.dungeon = dungeon;
+        this.camps = camps;
+        this.groups.addAll(camps);
     }
 
     /** Vor den Eingaben der Spieler aufrufen. */
@@ -136,15 +157,50 @@ public final class Battle implements EnemyWorld {
         return result;
     }
 
+    /** Stellt eine Gruppe auf, abwechselnd aus allen Gegnertypen. */
+    public EnemyGroup addGroup(List<float[]> points, double toughness) {
+        EnemyGroup group = new EnemyGroup();
+        for (int i = 0; i < points.size(); i++) {
+            group.enemies().add(spawn(i % data.enemies().size(), points.get(i)[0], points.get(i)[1], toughness));
+        }
+        groups.add(group);
+        return group;
+    }
+
+    /** Liegt die ganze Gruppe lange genug am Boden? Nur im Dungeon, sonst geht es am Startpunkt weiter. */
+    public boolean isDefeated() {
+        return defeated;
+    }
+
+    /** Alle bisher besiegten Gegner. */
+    public int kills() {
+        return kills;
+    }
+
+    /** Schaden durch eine Falle. {@code base} gilt für Level 0. */
+    public void trap(ServerPlayer player, double base) {
+        hitPlayer(player, balancing.enemyDamage(base, level));
+    }
+
+    /** Liegt ein Mitspieler so nah, dass die Taste zum Benutzen ihm hilft? */
+    public boolean canHelp(ServerPlayer helper) {
+        return players.stream().anyMatch(other -> other != helper && other.state().isDowned()
+                && isInReviveRange(other, helper));
+    }
+
     Collection<Enemy> enemies() {
         return enemies;
     }
 
     /** Setzt einen Gegner ohne Lager ein. */
     Enemy spawn(int type, float x, float y) {
+        return spawn(type, x, y, 1);
+    }
+
+    private Enemy spawn(int type, float x, float y, double toughness) {
         EnemyConfig config = data.enemies().get(type);
-        Enemy enemy = new Enemy(nextEnemyId++, type, config, maxHealth(config),
-                balancing.enemyDamage(config.damage(), LEVEL), x, y, tick);
+        Enemy enemy = new Enemy(nextEnemyId++, type, config, toughness, maxHealth(config, toughness),
+                balancing.enemyDamage(config.damage(), level), x, y, tick);
         enemies.add(enemy);
         return enemy;
     }
@@ -276,24 +332,25 @@ public final class Battle implements EnemyWorld {
         enemy.hurt(player.id(), damage, direction, attack.knockback(), attack.interrupts());
         hits.add(new Message.Hit(true, enemy.id(), player.id(), enemy.x(), enemy.y(), (float) damage, critical,
                 enemy.isDead()));
-        for (Camp camp : camps) {
-            if (camp.enemies().contains(enemy)) {
-                camp.enemies().forEach(mate -> mate.alert(player.id(), 0));
+        for (EnemyGroup group : groups) {
+            if (group.enemies().contains(enemy)) {
+                group.enemies().forEach(mate -> mate.alert(player.id(), 0));
                 if (enemy.isDead()) {
-                    camp.remove(enemy, tick, GameConstants.ticks(data.balancing().campRespawnSeconds()));
+                    group.remove(enemy, tick, GameConstants.ticks(data.balancing().campRespawnSeconds()));
                 }
                 break;
             }
         }
         if (enemy.isDead()) {
             enemies.remove(enemy);
+            kills++;
         }
     }
 
     /** Meldet, ob der Spieler überhaupt getroffen werden konnte. */
     private boolean hitPlayer(ServerPlayer player, double attackDamage) {
         PlayerState state = player.state();
-        if (state.isDowned() || movement.isProtected(state) || player.isProtected(tick)) {
+        if (state.isOut() || movement.isProtected(state) || player.isProtected(tick)) {
             return false;
         }
         double damage = balancing.damage(attackDamage, data.player().defense(), 1, random.nextDouble());
@@ -324,26 +381,37 @@ public final class Battle implements EnemyWorld {
 
     private void tickPlayers() {
         PlayerConfig config = data.player();
-        boolean defeated = !players.isEmpty() && players.stream().allMatch(player -> player.state().isDowned());
-        defeatTicks = defeated ? defeatTicks + 1 : 0;
+        boolean allOut = !players.isEmpty() && players.stream().allMatch(player -> player.state().isOut());
+        defeatTicks = allOut ? defeatTicks + 1 : 0;
         if (defeatTicks > GameConstants.ticks(config.recovery().defeatSeconds())) {
-            players.forEach(player -> player.respawn(tick));
-            defeatTicks = 0;
+            if (dungeon) {
+                defeated = true;
+            } else {
+                players.forEach(player -> player.respawn(tick));
+                defeatTicks = 0;
+            }
             return;
         }
         for (ServerPlayer player : players) {
             player.healSlowly(tick, config);
             if (player.state().isDowned() && player.tickDown(isHelped(player), tick, config)) {
-                player.respawn(tick);
+                if (dungeon) {
+                    player.die();
+                } else {
+                    player.respawn(tick);
+                }
             }
         }
     }
 
     private boolean isHelped(ServerPlayer downed) {
-        PlayerState state = downed.state();
         return players.stream().anyMatch(other -> other != downed && other.isInteracting()
-                && HitTest.circles(state.x(), state.y(), other.state().x(), other.state().y(),
-                data.player().recovery().reviveRange()));
+                && isInReviveRange(downed, other));
+    }
+
+    private boolean isInReviveRange(ServerPlayer downed, ServerPlayer helper) {
+        return HitTest.circles(downed.state().x(), downed.state().y(), helper.state().x(), helper.state().y(),
+                data.player().recovery().reviveRange());
     }
 
     private void spawnEnemies() {
@@ -365,12 +433,12 @@ public final class Battle implements EnemyWorld {
         int count = Math.max(1, players.size());
         if (count != scaledForPlayers) {
             scaledForPlayers = count;
-            enemies.forEach(enemy -> enemy.rescale(maxHealth(enemy.config())));
+            enemies.forEach(enemy -> enemy.rescale(maxHealth(enemy.config(), enemy.toughness())));
         }
     }
 
-    private double maxHealth(EnemyConfig config) {
-        return balancing.enemyHealth(config.health(), LEVEL, scaledForPlayers);
+    private double maxHealth(EnemyConfig config, double toughness) {
+        return toughness * balancing.enemyHealth(config.health(), level, scaledForPlayers);
     }
 
     private static double distance(PlayerState viewer, float x, float y) {

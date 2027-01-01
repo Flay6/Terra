@@ -37,9 +37,11 @@ public final class ServerPlayer {
     private final int slot;
     private final String name;
     private final ArrayDeque<Message.Input> waiting = new ArrayDeque<>();
-    private final PlayerState start;
+    private PlayerState start;
     private PlayerState state;
     private boolean interacting;
+    /** Seit dem letzten Abruf neu gedrückt. */
+    private boolean usePressed;
     private int lastHurtTick;
     private int protectedUntilTick;
     private int downTicks;
@@ -91,6 +93,39 @@ public final class ServerPlayer {
         waiting.add(input);
     }
 
+    /** Neuer Ort: neuer Startpunkt, und die Eingaben beginnen wieder bei 1. */
+    public void enter(PlayerState newState) {
+        start = newState;
+        state = newState;
+        waiting.clear();
+        lastReceivedSequence = 0;
+        lastProcessedSequence = 0;
+        smallestBuffer = Integer.MAX_VALUE;
+        interacting = false;
+        usePressed = false;
+        downTicks = 0;
+        reviveTicks = 0;
+    }
+
+    /** Hat der Spieler seit dem letzten Aufruf die Taste zum Benutzen gedrückt? */
+    public boolean takeUse() {
+        boolean pressed = usePressed;
+        usePressed = false;
+        return pressed && !state.isOut();
+    }
+
+    /** Füllt Leben, Ausdauer und Mana auf. */
+    public void refresh(PlayerConfig config) {
+        if (!state.isOut()) {
+            state = state.withHealth(config.health()).withResources(config.stamina(), config.mana());
+        }
+    }
+
+    /** Nicht rechtzeitig wiederbelebt: nur noch Zuschauer. */
+    public void die() {
+        state = state.acting(PlayerAction.DEAD, 0, state.aim()).withRevival(0);
+    }
+
     /** Hält der Spieler die Taste zum Helfen gedrückt, ohne etwas anderes zu tun? */
     public boolean isInteracting() {
         return interacting && state.action() == PlayerAction.NONE;
@@ -116,7 +151,7 @@ public final class ServerPlayer {
     }
 
     public void healSlowly(int tick, PlayerConfig config) {
-        if (state.isDowned() || state.health() >= config.health()
+        if (state.isOut() || state.health() >= config.health()
                 || tick - lastHurtTick < GameConstants.ticks(config.recovery().healDelaySeconds())) {
             return;
         }
@@ -168,6 +203,7 @@ public final class ServerPlayer {
             Message.Input input = waiting.remove();
             PlayerInput keys = input.keys();
             state = movement.step(state, keys);
+            usePressed |= keys.has(InputButtons.INTERACT) && !interacting;
             interacting = keys.has(InputButtons.INTERACT);
             lastProcessedSequence = input.sequence();
             if (movement.isRelease(state)) {

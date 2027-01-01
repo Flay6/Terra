@@ -1,0 +1,195 @@
+package terra.client.ui;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g2d.Batch;
+
+import terra.client.net.GameClient;
+import terra.client.render.PixelViewport;
+import terra.shared.core.GameConstants;
+import terra.shared.dungeon.Dungeon;
+import terra.shared.dungeon.Room;
+import terra.shared.dungeon.RoomType;
+import terra.shared.dungeon.RunePuzzle;
+import terra.shared.entity.PlayerState;
+import terra.shared.net.Message;
+import terra.shared.world.Pathfinder.Tile;
+import terra.shared.world.TileMap;
+import terra.shared.world.TileType;
+
+/** Anzeigen rund um den Dungeon: Level am Portal, Bereit-Abfrage, Aufgabe im Raum und Auswertung. */
+public final class DungeonHud {
+    private static final int TITLE_TOP = PixelViewport.HEIGHT - 24;
+    private static final int LINE = 17;
+    private static final int HINT_TOP = 84;
+    private static final int PANEL_WIDTH = 330;
+    private static final int PANEL_TOP = 316;
+    private static final float RESULT_SECONDS = 9;
+
+    private final String biome;
+    private int level;
+    private int seenUnlocked;
+    private Message.DungeonEnded result;
+    private float resultSeconds;
+
+    public DungeonHud(String biome) {
+        this.biome = biome;
+    }
+
+    /** Gewähltes Level am Portal. Ein neu freigeschaltetes wird von selbst gewählt. */
+    public int level(GameClient client) {
+        int unlocked = client.progress().unlockedLevel();
+        if (unlocked != seenUnlocked) {
+            seenUnlocked = unlocked;
+            level = unlocked;
+        }
+        return level;
+    }
+
+    public void changeLevel(GameClient client, int step) {
+        level = Math.clamp((long) level(client) + step, 1, client.progress().unlockedLevel());
+    }
+
+    public void update(GameClient client, float delta) {
+        resultSeconds = Math.max(0, resultSeconds - delta);
+        if (client.lastResult() != result) {
+            result = client.lastResult();
+            resultSeconds = RESULT_SECONDS;
+        }
+        if (client.dungeon() != null) {
+            resultSeconds = 0;
+        }
+    }
+
+    public void draw(Overlay overlay, Batch batch, Texts texts, GameClient client) {
+        if (client.dungeon() != null) {
+            overlay.drawLine(batch, texts.get("dungeon.title", texts.get("biome." + biome),
+                    Integer.toString(client.dungeon().level())), TITLE_TOP, Color.GOLD);
+            String task = task(client);
+            if (task != null) {
+                overlay.drawLine(batch, texts.get("dungeon.task." + task), TITLE_TOP - LINE, Color.WHITE);
+            }
+        } else if (client.progress().activeLevel() > 0) {
+            overlay.drawLine(batch, texts.get("dungeon.waiting", Integer.toString(client.progress().activeLevel())),
+                    TITLE_TOP, Color.GOLD);
+        }
+        if (client.readyCheck().isRunning()) {
+            drawReadyCheck(overlay, batch, texts, client);
+        } else if (resultSeconds > 0) {
+            drawResult(overlay, batch, texts);
+        } else {
+            drawHint(overlay, batch, texts, client);
+        }
+    }
+
+    private static String task(GameClient client) {
+        Dungeon dungeon = client.dungeon();
+        PlayerState state = client.prediction().state();
+        if (state.isOut()) {
+            return null;
+        }
+        Room room = dungeon.roomAt(state.x(), state.y());
+        if (room == null) {
+            return null;
+        }
+        TileMap map = dungeon.map();
+        boolean closed = room.gates().stream().anyMatch(gate -> map.get(gate.x(), gate.y()) == TileType.GATE);
+        return switch (room.type()) {
+            case START -> "start";
+            case COMBAT -> closed ? "combat" : null;
+            case TRAP -> "trap";
+            case PUZZLE -> isSolved(room, map) ? null : "puzzle";
+            case TREASURE -> isAt(room, map, TileType.CHEST) ? "treasure" : null;
+            case GOAL, BOSS -> isAt(room, map, TileType.PORTAL) ? "exit"
+                    : room.type() == RoomType.BOSS ? "boss" : "goal";
+        };
+    }
+
+    private static boolean isSolved(Room room, TileMap map) {
+        int state = 0;
+        for (int i = 0; i < room.objects().size(); i++) {
+            Tile rune = room.objects().get(i);
+            state |= map.get(rune.x(), rune.y()) == TileType.RUNE_ON ? 1 << i : 0;
+        }
+        return RunePuzzle.isSolved(state, room.objects().size());
+    }
+
+    /** Nach der Lösung lassen sich die Runen nicht mehr umschalten. */
+    private static boolean isSolvedRune(GameClient client, Tile rune) {
+        return client.dungeon().rooms().stream()
+                .anyMatch(room -> room.objects().contains(rune) && isSolved(room, client.map()));
+    }
+
+    private static boolean isAt(Room room, TileMap map, TileType type) {
+        return room.objects().stream().anyMatch(tile -> map.get(tile.x(), tile.y()) == type);
+    }
+
+    private void drawHint(Overlay overlay, Batch batch, Texts texts, GameClient client) {
+        Tile tile = client.usable();
+        if (tile == null) {
+            return;
+        }
+        String hint = switch (client.map().get(tile.x(), tile.y())) {
+            case CHEST -> texts.get("use.chest");
+            case RUNE_OFF, RUNE_ON -> isSolvedRune(client, tile) ? "" : texts.get("use.rune");
+            case PORTAL -> portalHint(texts, client, tile);
+            default -> "";
+        };
+        overlay.drawLine(batch, hint, HINT_TOP, Color.GOLD);
+    }
+
+    private String portalHint(Texts texts, GameClient client, Tile tile) {
+        if (client.dungeon() != null) {
+            return texts.get(client.dungeon().goal().objects().contains(tile) ? "use.exit" : "use.abandon");
+        }
+        if (client.progress().activeLevel() > 0) {
+            return texts.get("use.portal_busy");
+        }
+        return texts.get(client.progress().unlockedLevel() > 1 ? "use.portal_choice" : "use.portal",
+                Integer.toString(level(client)));
+    }
+
+    private static void drawReadyCheck(Overlay overlay, Batch batch, Texts texts, GameClient client) {
+        Message.ReadyCheck check = client.readyCheck();
+        List<String> lines = new ArrayList<>();
+        lines.add(check.level() > 0 ? texts.get("ready.start", Integer.toString(check.level()))
+                : texts.get("ready.leave"));
+        boolean concerned = check.level() > 0 == (client.dungeon() == null);
+        if (concerned) {
+            addName(lines, texts, check, client.self(), client.prediction().state());
+            client.others(0).forEach(other -> addName(lines, texts, check, other.info(), other.state()));
+        }
+        int seconds = Math.max(0, (check.endTick() - client.lastServerTick()) / GameConstants.TICKS_PER_SECOND);
+        lines.add(texts.get(client.isAsked() ? "ready.keys" : "ready.wait", seconds));
+        drawPanel(overlay, batch, lines);
+    }
+
+    private static void addName(List<String> lines, Texts texts, Message.ReadyCheck check,
+                                Message.PlayerJoined player, PlayerState state) {
+        boolean ready = check.isReady(player.slot());
+        String key = state.isOut() && ready ? "ready.out" : ready ? "ready.yes" : "ready.open";
+        lines.add(texts.get(key, player.name()));
+    }
+
+    private void drawResult(Overlay overlay, Batch batch, Texts texts) {
+        List<String> lines = new ArrayList<>();
+        lines.add(texts.get("result." + result.result().name().toLowerCase(Locale.ROOT),
+                Integer.toString(result.level())));
+        lines.add(texts.get("result.time", String.format(Locale.ROOT, "%d:%02d", result.seconds() / 60,
+                result.seconds() % 60)));
+        lines.add(texts.get("result.kills", result.kills()));
+        lines.add(texts.get("result.chests", result.chests(), result.allChests()));
+        drawPanel(overlay, batch, lines);
+    }
+
+    private static void drawPanel(Overlay overlay, Batch batch, List<String> lines) {
+        int height = lines.size() * LINE + 14;
+        overlay.drawPanel(batch, (PixelViewport.WIDTH - PANEL_WIDTH) / 2, PANEL_TOP - height, PANEL_WIDTH, height);
+        for (int i = 0; i < lines.size(); i++) {
+            overlay.drawLine(batch, lines.get(i), PANEL_TOP - 8 - i * LINE, i == 0 ? Color.GOLD : Color.WHITE);
+        }
+    }
+}

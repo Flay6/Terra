@@ -73,6 +73,12 @@ public final class Bursts {
         }
     }
 
+    void clear() {
+        for (Spark spark : sparks) {
+            spark.left = 0;
+        }
+    }
+
     void forEachActive(Consumer<Spark> action) {
         for (Spark spark : sparks) {
             if (spark.left > 0) {

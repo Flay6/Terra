@@ -19,6 +19,8 @@ import terra.client.net.GameClient;
 import terra.client.render.Effect;
 import terra.client.render.Quality;
 import terra.client.ui.MainMenu;
+import terra.shared.data.GameData;
+import terra.shared.net.DungeonResult;
 import terra.shared.net.ServerAddress;
 
 class LaunchOptionsTest {
@@ -26,8 +28,8 @@ class LaunchOptionsTest {
     void readsOptions() {
         assertEquals(Mode.MENU, parse().mode());
         LaunchOptions host = parse("--host=5000", "--seed=-42", "--name=Jörg", "--window=640x360+20+40",
-                "--quality=low");
-        assertEquals(new LaunchOptions(Mode.HOST, new ServerAddress("127.0.0.1", 47800), 5000, -42, "Jörg",
+                "--quality=low", "--level=12");
+        assertEquals(new LaunchOptions(Mode.HOST, new ServerAddress("127.0.0.1", 47800), 5000, -42, 12, "Jörg",
                 new LaunchOptions.Window(640, 360, 20, 40), Quality.LOW, null), host);
         assertEquals(47800, parse("--host").port());
         LaunchOptions join = parse("--join=192.168.0.5");
@@ -38,7 +40,7 @@ class LaunchOptionsTest {
     @Test
     void rejectsInvalidOptions() {
         for (String option : List.of("--seed=abc", "--seed", "--foo", "--join", "--join=", "--host=0", "--name=",
-                "--window=640", "--quality=ultra", "--benchmark", "42")) {
+                "--window=640", "--quality=ultra", "--benchmark", "--level", "--level=0", "42")) {
             assertThrows(IllegalArgumentException.class, () -> parse(option), option);
         }
         assertThrows(IllegalArgumentException.class, () -> parse("--host", "--single"));
@@ -74,6 +76,10 @@ class LaunchOptionsTest {
         for (Quality quality : Quality.values()) {
             assertTrue(texts.containsKey("quality." + quality.name().toLowerCase(Locale.ROOT)), quality.name());
         }
+        for (DungeonResult result : DungeonResult.values()) {
+            assertTrue(texts.containsKey("result." + result.name().toLowerCase(Locale.ROOT)), result.name());
+        }
+        assertTrue(texts.containsKey("biome." + GameData.load().dungeon().biome()));
     }
 
     private static LaunchOptions parse(String... arguments) {

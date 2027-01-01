@@ -49,10 +49,17 @@ class GameDataTest {
         assertThrows(DataException.class, () -> GameData.readProjectiles(new StringReader("[{\"id\": \"x\"}]")));
         GameData data = GameData.load();
         assertThrows(DataException.class, () -> new GameData(data.player(), data.world(), data.weapons(),
-                data.projectiles().subList(0, 1), data.enemies(), data.balancing()));
+                data.projectiles().subList(0, 1), data.enemies(), data.balancing(),
+                data.dungeon()));
         assertThrows(DataException.class, () -> new GameData(data.player(), data.world(),
                 List.of(data.weapons().getFirst(), data.weapons().getFirst()), data.projectiles(), data.enemies(),
-                data.balancing()));
+                data.balancing(), data.dungeon()));
+    }
+
+    @Test
+    void rejectsBrokenDungeonData() {
+        assertThrows(DataException.class, () -> GameData.readDungeon(new StringReader("{}")));
+        assertThrows(DataException.class, () -> GameData.readDungeon(new StringReader("{\"biome\": \"forest\"}")));
     }
 
     private static void reject(String json) {

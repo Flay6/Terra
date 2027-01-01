@@ -57,7 +57,7 @@ class CoopTest {
     @Test
     void fourPlayersOverRealNetwork() throws IOException, InterruptedException {
         List<GameClient> clients = new ArrayList<>();
-        try (LocalServer server = LocalServer.host(7, DATA, 0)) {
+        try (LocalServer server = LocalServer.host(7, DATA, 1, 0)) {
             ServerAddress address = new ServerAddress("127.0.0.1", server.port());
             for (int i = 0; i < CLIENTS; i++) {
                 clients.add(new GameClient(NetworkClient.connect(address), DATA, "Test"));

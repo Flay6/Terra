@@ -33,8 +33,8 @@ public final class LocalServer implements AutoCloseable {
         this.thread.setDaemon(true);
     }
 
-    public static LocalServer start(long worldSeed, GameData data) {
-        LocalServer local = new LocalServer(new GameServer(worldSeed, data), null);
+    public static LocalServer start(long worldSeed, GameData data, int unlockedLevel) {
+        LocalServer local = new LocalServer(new GameServer(worldSeed, data, unlockedLevel), null);
         local.thread.start();
         return local;
     }
@@ -44,8 +44,8 @@ public final class LocalServer implements AutoCloseable {
      *
      * @throws IOException wenn der Port belegt oder nicht erlaubt ist
      */
-    public static LocalServer host(long worldSeed, GameData data, int port) throws IOException {
-        GameServer server = new GameServer(worldSeed, data);
+    public static LocalServer host(long worldSeed, GameData data, int unlockedLevel, int port) throws IOException {
+        GameServer server = new GameServer(worldSeed, data, unlockedLevel);
         LocalServer local = new LocalServer(server, NetworkHost.open(port, server::accept));
         local.thread.start();
         return local;

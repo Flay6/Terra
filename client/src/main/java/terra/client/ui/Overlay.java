@@ -42,6 +42,14 @@ public final class Overlay implements Disposable {
         }
     }
 
+    /** Rechtsbündige Zeilen unten rechts, damit die eigenen Balken unten links frei bleiben. */
+    public void drawHelp(Batch batch, String... lines) {
+        for (int i = 0; i < lines.length; i++) {
+            draw(batch, lines[i], 0, MARGIN + LINE_HEIGHT * (lines.length - i), PixelViewport.WIDTH - MARGIN,
+                    Align.right, Color.WHITE);
+        }
+    }
+
     public void drawCenter(Batch batch, String... lines) {
         int top = PixelViewport.HEIGHT / 2 + lines.length * LINE_HEIGHT / 2;
         for (int i = 0; i < lines.length; i++) {

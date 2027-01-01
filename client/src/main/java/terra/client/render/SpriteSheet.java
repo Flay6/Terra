@@ -52,7 +52,17 @@ public enum SpriteSheet {
     FIREBALL("shot_fireball", 22, 18, 3, 1),
     SPORE("shot_spore", 14, 14, 3, 1),
     /** Schwerthieb nach rechts, die Mitte ist die Figur. */
-    SLASH("slash", 80, 80, 4, 1);
+    SLASH("slash", 80, 80, 4, 1),
+    /** Einrichtung der Dungeons. Spalten der Stacheln: eingefahren, Warnung, halb und ganz ausgefahren. */
+    SPIKES("spikes", 16, 16, 4, 1),
+    GATE("gate", 20, 28, 3, 1),
+    /** Zu und offen. */
+    CHEST("chest", 24, 22, 2, 1),
+    /** Dunkel und leuchtend. */
+    RUNE("rune", 20, 30, 2, 1),
+    RUNE_GLOW("rune_glow", 10, 14, 3, 1),
+    PORTAL("portal", 48, 52, 1, 1),
+    PORTAL_GLOW("portal_glow", 28, 36, 4, 1);
 
     private final String name;
     private final int frameWidth;

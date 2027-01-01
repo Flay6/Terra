@@ -24,6 +24,7 @@ import terra.shared.entity.PlayerAction;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
 import terra.shared.entity.ProjectileState;
+import terra.shared.world.TileType;
 
 class MessageCodecTest {
     private static final PlayerState STATE = new PlayerState(12.5f, -3.25f, Direction.LEFT, true,
@@ -32,16 +33,27 @@ class MessageCodecTest {
     private static final ProjectileState SHOT = new ProjectileState(3, 8.5f, 1023.875f, 1, 99, 3, 4711);
     private static final List<Message.FromClient> FROM_CLIENT =
             List.of(new Message.Hello(MessageCodec.PROTOCOL_VERSION, -9, "Jörg 2"),
-                    new Message.Inputs(0, List.of(new Message.Input(1, PlayerInput.keys(InputButtons.ALL)))),
-                    new Message.Inputs(77, IntStream.range(0, MessageCodec.MAX_INPUTS)
+                    new Message.StartDungeon(1),
+                    new Message.StartDungeon(MessageCodec.MAX_LEVEL),
+                    new Message.Answer(true),
+                    new Message.Answer(false),
+                    new Message.Inputs(0, 0, List.of(new Message.Input(1, PlayerInput.keys(InputButtons.ALL)))),
+                    new Message.Inputs(3, 77, IntStream.range(0, MessageCodec.MAX_INPUTS)
                             .mapToObj(i -> new Message.Input(1000 + i,
                                     new PlayerInput(i % 256, i * 69, i % 3, 5000 + i))).toList()));
     private static final List<Message.FromServer> FROM_SERVER = List.of(
-            new Message.Welcome(3, Long.MIN_VALUE, -5, STATE),
+            new Message.Welcome(3, Long.MIN_VALUE),
+            new Message.EnterArea(1, 0, -5, STATE),
+            new Message.EnterArea(8, 10_000, 5, STATE),
+            new Message.TileChanged(0, 300, TileType.PORTAL),
+            new Message.Progress(7, 0),
+            Message.ReadyCheck.NONE,
+            new Message.ReadyCheck(4, 2, 99_999, 0b1010),
+            new Message.DungeonEnded(DungeonResult.ABANDONED, 3, 75, 12, 1, 2),
             new Message.PlayerJoined(5, 3, "Spieler-2"),
             new Message.PlayerLeft(5),
-            new Message.Snapshot(9, 0, 8, Delta.none(), Delta.none(), Delta.none()),
-            new Message.Snapshot(9, 7, 8, new Delta<>(Map.of(1, STATE, 2, STATE), List.of(3, 4)),
+            new Message.Snapshot(1, 9, 0, 8, Delta.none(), Delta.none(), Delta.none()),
+            new Message.Snapshot(2, 9, 7, 8, new Delta<>(Map.of(1, STATE, 2, STATE), List.of(3, 4)),
                     new Delta<>(Map.of(7, ENEMY), List.of(8)), new Delta<>(Map.of(9, SHOT), List.of())),
             new Message.Hit(true, 12, 1, 100.5f, 20, 33.3f, true, false),
             new Message.Hit(false, 1, 0, 0, 0, 0, false, true),
@@ -94,7 +106,7 @@ class MessageCodecTest {
         rejectFromClient(inputs(0, new Message.Input(1, new PlayerInput(0, 0, -1, 0))));
         rejectFromClient(inputs(0, new Message.Input(1, new PlayerInput(0, 0, 0, -1))));
         rejectFromClient(inputs(0));
-        rejectFromClient(MessageCodec.encode(new Message.Inputs(0,
+        rejectFromClient(MessageCodec.encode(new Message.Inputs(1, 0,
                 Collections.nCopies(MessageCodec.MAX_INPUTS + 1, new Message.Input(1, PlayerInput.keys(0))))));
         rejectFromClient(new byte[MessageCodec.MAX_MESSAGE_BYTES + 1]);
         rejectFromClient(new byte[] {99});
@@ -120,7 +132,7 @@ class MessageCodecTest {
         EnemyState hurt = new EnemyState(1, 1500, 0, 2048, EnemyAction.HURT, 123_460, 40);
         WorldState base = new WorldState(Map.of(1, STATE, 2, STATE, 3, STATE), Map.of(1, ENEMY, 2, ENEMY), Map.of());
         WorldState current = new WorldState(Map.of(1, STATE, 3, moved, 4, STATE), Map.of(1, hurt), Map.of(5, SHOT));
-        Message.Snapshot snapshot = Message.Snapshot.between(5, base, 9, current, 1);
+        Message.Snapshot snapshot = Message.Snapshot.between(1, 5, base, 9, current, 1);
         assertEquals(Set.of(3, 4), snapshot.players().changed().keySet());
         assertEquals(List.of(2), snapshot.players().removed());
         assertEquals(List.of(2), snapshot.enemies().removed());
@@ -134,7 +146,7 @@ class MessageCodecTest {
                 numbered(200, MessageCodec.MAX_ENEMIES, ENEMY), numbered(300, MessageCodec.MAX_PROJECTILES, SHOT));
         WorldState current = new WorldState(numbered(1, MessageCodec.MAX_PLAYERS, STATE),
                 numbered(1, MessageCodec.MAX_ENEMIES, ENEMY), numbered(1, MessageCodec.MAX_PROJECTILES, SHOT));
-        Message.Snapshot snapshot = Message.Snapshot.between(1, base, 3, current, 9);
+        Message.Snapshot snapshot = Message.Snapshot.between(1, 1, base, 3, current, 9);
         byte[] bytes = MessageCodec.encode(snapshot);
         assertTrue(bytes.length <= MessageCodec.MAX_MESSAGE_BYTES, bytes.length + " Bytes");
         assertEquals(snapshot, MessageCodec.decodeFromServer(bytes));
@@ -156,17 +168,35 @@ class MessageCodecTest {
         rejectFromServer(snapshot(Map.of(), Map.of(1, new EnemyState(0, 0, 0, 0, EnemyAction.IDLE, 0, 101)),
                 Map.of()));
         rejectFromServer(snapshot(Map.of(), Map.of(), Map.of(1, new ProjectileState(0, 0, 0, 0, 0, 4, 0))));
-        rejectFromServer(MessageCodec.encode(new Message.Snapshot(2, 2, 1, Delta.none(), Delta.none(), Delta.none())));
+        rejectFromServer(MessageCodec.encode(new Message.Snapshot(1, 2, 2, 1, Delta.none(), Delta.none(), Delta.none())));
         rejectFromServer(MessageCodec.encode(new Message.Hit(true, 1, 1, 0, 0, -1, false, false)));
         rejectFromServer(MessageCodec.encode(new Message.PlayerJoined(1, 4, "Anna")));
         rejectFromServer(new byte[] {66, 100});
+        rejectFromServer(MessageCodec.encode(new Message.EnterArea(-1, 0, 0, STATE)));
+        rejectFromServer(MessageCodec.encode(new Message.EnterArea(1, -1, 0, STATE)));
+        rejectFromServer(MessageCodec.encode(new Message.TileChanged(-1, 0, TileType.PATH)));
+        rejectFromServer(new byte[] {71, 0, 1, 0, 1, 100});
+        rejectFromServer(MessageCodec.encode(new Message.Progress(0, 0)));
+        rejectFromServer(MessageCodec.encode(new Message.ReadyCheck(1, 1, 50, 16)));
+        rejectFromServer(MessageCodec.encode(new Message.DungeonEnded(DungeonResult.COMPLETED, 1, -1, 0, 0, 0)));
+    }
+
+    @Test
+    void rejectsInvalidDungeonRequests() {
+        rejectFromClient(MessageCodec.encode(new Message.StartDungeon(0)));
+        rejectFromClient(MessageCodec.encode(new Message.StartDungeon(-5)));
+        rejectFromClient(MessageCodec.encode(new Message.StartDungeon(MessageCodec.MAX_LEVEL + 1)));
+        rejectFromClient(new byte[] {4, 2});
+        assertThrows(IllegalArgumentException.class, () -> MessageCodec.parseLevel("0"));
+        assertThrows(IllegalArgumentException.class, () -> MessageCodec.parseLevel("x"));
+        assertEquals(12, MessageCodec.parseLevel("12"));
     }
 
     /** Beliebige Bytes dürfen nur eine gültige Nachricht oder eine ProtocolException ergeben. */
     @Test
     void randomBytesNeverCrash() {
         SplitMix64 random = new SplitMix64(99);
-        byte[] types = {1, 2, 64, 65, 66, 67, 68, 69};
+        byte[] types = {1, 2, 3, 4, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74};
         int rejected = 0;
         for (int i = 0; i < 50_000; i++) {
             ByteBuffer buffer = ByteBuffer.allocate(48);
@@ -194,7 +224,7 @@ class MessageCodecTest {
 
     private static byte[] snapshot(Map<Integer, PlayerState> players, Map<Integer, EnemyState> enemies,
                                    Map<Integer, ProjectileState> projectiles) {
-        return MessageCodec.encode(Message.Snapshot.between(0, WorldState.EMPTY, 2,
+        return MessageCodec.encode(Message.Snapshot.between(1, 0, WorldState.EMPTY, 2,
                 new WorldState(players, enemies, projectiles), 1));
     }
 
@@ -203,7 +233,7 @@ class MessageCodecTest {
     }
 
     private static byte[] inputs(int snapshotTick, Message.Input... inputs) {
-        return MessageCodec.encode(new Message.Inputs(snapshotTick, List.of(inputs)));
+        return MessageCodec.encode(new Message.Inputs(1, snapshotTick, List.of(inputs)));
     }
 
     private static void rejectFromClient(byte[] bytes) {

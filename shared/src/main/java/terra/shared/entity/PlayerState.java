@@ -22,6 +22,15 @@ public record PlayerState(float x, float y, Direction facing, boolean moving, Pl
         return action == PlayerAction.DOWNED;
     }
 
+    public boolean isDead() {
+        return action == PlayerAction.DEAD;
+    }
+
+    /** Kann gerade weder handeln noch getroffen werden. */
+    public boolean isOut() {
+        return isDowned() || isDead();
+    }
+
     public PlayerState movedTo(float newX, float newY, Direction newFacing, boolean newMoving) {
         return new PlayerState(newX, newY, newFacing, newMoving, action, actionTick, aim, weapon,
                 health, stamina, mana, revival);

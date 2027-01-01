@@ -7,7 +7,9 @@ public enum PlayerAction {
     SPECIAL,
     DODGE,
     /** Kampfunfähig, wartet auf Wiederbelebung. */
-    DOWNED;
+    DOWNED,
+    /** Nicht rechtzeitig wiederbelebt, schaut bis zum Ende des Dungeons zu. */
+    DEAD;
 
     public boolean isAttack() {
         return this == ATTACK || this == SPECIAL;

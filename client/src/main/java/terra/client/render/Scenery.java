@@ -1,8 +1,11 @@
 package terra.client.render;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import terra.shared.core.GameConstants;
 import terra.shared.core.SplitMix64;
@@ -19,6 +22,10 @@ final class Scenery {
     /** Höhe der Streifen, in denen die Dinge nach Tiefe sortiert liegen. */
     static final int ROW_HEIGHT = TILE;
 
+    /** Ein Tile voller Stacheln, linke untere Ecke in Pixeln. */
+    record Spikes(int x, int y, TileType type) {
+    }
+
     private final TileMap map;
     private final Terrain terrain;
     private final SplitMix64 random;
@@ -30,6 +37,9 @@ final class Scenery {
     private final ValueNoise conifers;
     private final List<List<Prop>> rows = new ArrayList<>();
     private final List<Prop> torches = new ArrayList<>();
+    /** Dinge, die sich im Spiel ändern können, nach Tile. */
+    private final Map<Integer, Prop> furniture = new HashMap<>();
+    private final List<Spikes> spikes = new ArrayList<>();
 
     Scenery(TileMap map, Terrain terrain, long seed) {
         this.map = map;
@@ -65,6 +75,67 @@ final class Scenery {
         return torches;
     }
 
+    /** Flach im Boden, darum getrennt von allem, was nach Tiefe sortiert wird. */
+    List<Spikes> spikes() {
+        return spikes;
+    }
+
+    /** Truhen, Runen, Tore und Portale. */
+    Collection<Prop> furniture() {
+        return furniture.values();
+    }
+
+    /** Übernimmt ein Tile, das sich im Spiel geändert hat. */
+    void change(int tileX, int tileY, TileType type) {
+        Prop old = furniture.remove(key(tileX, tileY));
+        if (old != null) {
+            rowOf(old).remove(old);
+        }
+        Prop added = furnish(tileX, tileY, type);
+        if (added != null) {
+            rowOf(added).sort(Comparator.comparingInt(Prop::y).reversed());
+        }
+    }
+
+    /** Liefert {@code null}, wenn an dieser Stelle nichts steht. */
+    private Prop furnish(int tileX, int tileY, TileType type) {
+        SpriteSheet sheet;
+        int variant = 0;
+        switch (type) {
+            case GATE -> {
+                sheet = SpriteSheet.GATE;
+                variant = Math.floorMod(tileX + tileY, sheet.columns());
+            }
+            case CHEST -> sheet = SpriteSheet.CHEST;
+            case CHEST_OPEN -> {
+                sheet = SpriteSheet.CHEST;
+                variant = 1;
+            }
+            case RUNE_OFF -> sheet = SpriteSheet.RUNE;
+            case RUNE_ON -> {
+                sheet = SpriteSheet.RUNE;
+                variant = 1;
+            }
+            case PORTAL, PORTAL_CLOSED -> sheet = SpriteSheet.PORTAL;
+            default -> {
+                return null;
+            }
+        }
+        Prop prop = new Prop(sheet, variant, tileX * TILE + TILE / 2, tileY * TILE + 1, 0, 0, true, 0,
+                type == TileType.RUNE_ON || type == TileType.PORTAL);
+        furniture.put(key(tileX, tileY), prop);
+        add(prop);
+        return prop;
+    }
+
+    private int key(int tileX, int tileY) {
+        return tileY * map.width() + tileX;
+    }
+
+    private List<Prop> rowOf(Prop prop) {
+        return rows.get(Math.clamp(prop.y() / ROW_HEIGHT, 0, rows.size() - 1));
+    }
+
     private void fill(int tileX, int tileY) {
         switch (map.get(tileX, tileY)) {
             case TREE -> tree(tileX, tileY);
@@ -72,6 +143,9 @@ final class Scenery {
             case ROCK -> solid(random.nextInt(7) == 0 ? SpriteSheet.STUMP : SpriteSheet.ROCK, tileX, tileY, 0, 0);
             case TORCH -> torches.add(solid(SpriteSheet.TORCH, tileX, tileY, 0, 0));
             case WATER -> waterPlants(tileX, tileY);
+            case SPIKES_A, SPIKES_B -> spikes.add(new Spikes(tileX * TILE, tileY * TILE, map.get(tileX, tileY)));
+            case GATE, CHEST, CHEST_OPEN, RUNE_OFF, RUNE_ON, PORTAL, PORTAL_CLOSED ->
+                    furnish(tileX, tileY, map.get(tileX, tileY));
             case GRASS, PATH -> {
                 // Nur Bodenbewuchs, der folgt für alle Tiles.
             }
@@ -102,7 +176,7 @@ final class Scenery {
         int jitter = sheet == SpriteSheet.TORCH ? 0 : 2;
         Prop prop = new Prop(sheet, random.nextInt(sheet.columns()),
                 tileX * TILE + TILE / 2 + random.nextInt(-jitter, jitter), tileY * TILE + 2 + random.nextInt(0, jitter),
-                sway, flutter, true, 0);
+                sway, flutter, true, 0, false);
         add(prop);
         return prop;
     }
@@ -176,10 +250,10 @@ final class Scenery {
     }
 
     private void small(SpriteSheet sheet, int x, int y, float sway) {
-        add(new Prop(sheet, random.nextInt(sheet.columns()), x, y, sway, 0, false, random.nextInt(1000) / 1000f));
+        add(new Prop(sheet, random.nextInt(sheet.columns()), x, y, sway, 0, false, random.nextInt(1000) / 1000f, false));
     }
 
     private void add(Prop prop) {
-        rows.get(Math.clamp(prop.y() / ROW_HEIGHT, 0, rows.size() - 1)).add(prop);
+        rowOf(prop).add(prop);
     }
 }

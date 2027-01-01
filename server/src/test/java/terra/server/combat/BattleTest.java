@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import terra.server.entity.Enemy;
 import terra.server.entity.ServerPlayer;
 import terra.server.net.Interest;
+import terra.shared.core.GameConstants;
 import terra.shared.data.BalancingConfig;
 import terra.shared.data.EnemyConfig;
 import terra.shared.data.GameData;
@@ -358,6 +359,47 @@ class BattleTest {
         return Math.hypot(enemy.x() - player.state().x(), enemy.y() - player.state().y());
     }
 
+    @Test
+    void downedPlayersStayOutInDungeonUntilDefeat() {
+        battle = Battle.inDungeon(map, DATA, movement, 1, 1);
+        ServerPlayer first = join(START, START);
+        ServerPlayer second = join(START + 300, START);
+        step(1);
+        battle.trap(first, 1e6);
+        int downTicks = GameConstants.ticks(DATA.player().recovery().downSeconds());
+        step(downTicks - 5);
+        assertTrue(first.state().isDowned());
+        step(10);
+        assertTrue(first.state().isDead());
+        assertFalse(battle.isDefeated());
+        battle.trap(second, 1e6);
+        step(5 * GameConstants.TICKS_PER_SECOND);
+        assertTrue(battle.isDefeated());
+        assertTrue(first.state().isOut() && second.state().isOut());
+    }
+
+    @Test
+    void enemiesAndTrapsGrowWithDungeonLevel() {
+        double previousHealth = 0;
+        float previousHit = 0;
+        for (int level : new int[] {1, 10, 100, 1000, 10_000}) {
+            reset(meadow(-1));
+            battle = Battle.inDungeon(map, DATA, movement, 1, level);
+            ServerPlayer player = join(START, START);
+            step(1);
+            battle.addGroup(List.of(new float[] {START + 400, START}), 1);
+            battle.addGroup(List.of(new float[] {START + 440, START}), 2);
+            List<Enemy> enemies = List.copyOf(battle.enemies());
+            assertEquals(2, enemies.getLast().maxHealth() / enemies.getFirst().maxHealth(), 1e-6);
+            assertTrue(enemies.getFirst().maxHealth() > previousHealth);
+            previousHealth = enemies.getFirst().maxHealth();
+            battle.trap(player, 1);
+            step(1);
+            assertTrue(hits.getFirst().amount() > previousHit && Float.isFinite(hits.getFirst().amount()));
+            previousHit = hits.getFirst().amount();
+        }
+    }
+
     private ServerPlayer join(float x, float y) {
         int number = players.size();
         ServerPlayer player = new ServerPlayer(number + 1, number, "Anna", PlayerState.spawn(x, y, DATA.player()));
@@ -408,6 +450,6 @@ class BattleTest {
         return new GameData(FULL.player(), FULL.world(), FULL.weapons(), FULL.projectiles(), FULL.enemies(),
                 new BalancingConfig(old.healthGrowth(), old.healthPower(), old.damageGrowth(), old.damagePower(),
                         old.growthEndLevel(), old.damageVariance(), old.coopHealth(), old.coopEnemies(), 0,
-                        old.campSize(), old.campRespawnSeconds()));
+                        old.campSize(), old.campRespawnSeconds()), FULL.dungeon());
     }
 }

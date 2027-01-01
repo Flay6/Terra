@@ -6,7 +6,10 @@ import java.util.zip.CRC32;
 
 import terra.shared.core.GameConstants;
 
-/** Unveränderliche Karte. Zeile 0 liegt unten, y wächst nach oben. */
+/**
+ * Karte. Zeile 0 liegt unten, y wächst nach oben. Im Dungeon ändern sich einzelne Tiles, zum Beispiel
+ * Tore, darum haben Server und Client immer eigene Exemplare.
+ */
 public final class TileMap {
     private final int width;
     private final int height;
@@ -29,6 +32,18 @@ public final class TileMap {
         if (isSolid(spawnTileX, spawnTileY)) {
             throw new IllegalArgumentException("Startpunkt ist blockiert");
         }
+    }
+
+    private TileMap(TileMap other) {
+        width = other.width;
+        height = other.height;
+        spawnTileX = other.spawnTileX;
+        spawnTileY = other.spawnTileY;
+        tiles = other.tiles.clone();
+    }
+
+    public TileMap copy() {
+        return new TileMap(this);
     }
 
     public int width() {
@@ -74,6 +89,20 @@ public final class TileMap {
         return TileType.byId(tiles[tileY * width + tileX]);
     }
 
+    public void set(int tileX, int tileY, TileType type) {
+        if (!contains(tileX, tileY)) {
+            throw new IndexOutOfBoundsException("Tile " + tileX + "," + tileY);
+        }
+        tiles[tileY * width + tileX] = type.id();
+    }
+
+    /** Tile an einer Stelle in Pixeln, außerhalb der Karte {@code null}. */
+    public TileType at(float x, float y) {
+        int tileX = (int) Math.floor(x / GameConstants.TILE_SIZE);
+        int tileY = (int) Math.floor(y / GameConstants.TILE_SIZE);
+        return contains(tileX, tileY) ? get(tileX, tileY) : null;
+    }
+
     /** Alles außerhalb der Karte ist fest. */
     public boolean isSolid(int tileX, int tileY) {
         return !contains(tileX, tileY) || get(tileX, tileY).solid();
@@ -81,9 +110,8 @@ public final class TileMap {
 
     /** Hält diese Stelle in Pixeln ein Geschoss auf? */
     public boolean blocksShotAt(float x, float y) {
-        int tileX = (int) Math.floor(x / GameConstants.TILE_SIZE);
-        int tileY = (int) Math.floor(y / GameConstants.TILE_SIZE);
-        return !contains(tileX, tileY) || get(tileX, tileY).blocksShots();
+        TileType type = at(x, y);
+        return type == null || type.blocksShots();
     }
 
     /** Vergleichswert, mit dem der Client prüft, ob er dieselbe Karte erzeugt hat wie der Server. */

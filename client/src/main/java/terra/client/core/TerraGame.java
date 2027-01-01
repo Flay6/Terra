@@ -22,6 +22,7 @@ import terra.client.render.LightMoods;
 import terra.client.render.PixelScreen;
 import terra.client.render.PixelViewport;
 import terra.client.render.WorldRenderer;
+import terra.client.ui.DungeonHud;
 import terra.client.ui.GraphicsPanel;
 import terra.client.ui.Hud;
 import terra.client.ui.MainMenu;
@@ -32,6 +33,7 @@ import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
 import terra.shared.entity.PlayerInput;
 import terra.shared.net.Connection;
+import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.PlayerNames;
 import terra.shared.net.ServerAddress;
@@ -59,6 +61,8 @@ final class TerraGame extends ApplicationAdapter {
     private Overlay overlay;
     private Texts texts;
     private WorldRenderer world;
+    /** Ortswechsel, zu dem {@link #world} gehört. */
+    private int shownVisit;
     private GraphicsSettings graphics;
     private GraphicsPanel graphicsPanel;
     private LightMoods moods;
@@ -68,6 +72,7 @@ final class TerraGame extends ApplicationAdapter {
     private BattleView view;
     private PlayerControls controls;
     private Hud hud;
+    private DungeonHud dungeonHud;
     private float helpSeconds;
     private long lastFrame;
     private float secondsOverTcp;
@@ -94,7 +99,7 @@ final class TerraGame extends ApplicationAdapter {
             case MENU -> {
                 // Das Menü ist schon bereit.
             }
-            case SINGLE -> start(GameSession.single(data, options.name(), options.seed()));
+            case SINGLE -> start(GameSession.single(data, options.name(), options.seed(), options.level()));
             case HOST -> host(options.name());
             case JOIN -> start(GameSession.join(data, options.name(), options.address()));
         }
@@ -121,7 +126,7 @@ final class TerraGame extends ApplicationAdapter {
         if (benchmark == null) {
             drawOverlay();
         } else if (inWorld) {
-            if (benchmark.step().fight()) {
+            if (benchmark.step().isPlayed()) {
                 drawOverlay();
             }
             if (benchmark.frameDone(Gdx.graphics.getDeltaTime(), world.spriteCount())) {
@@ -157,7 +162,7 @@ final class TerraGame extends ApplicationAdapter {
             return;
         }
         switch (menu.selected()) {
-            case SINGLE -> start(GameSession.single(data, menu.name(), options.seed()));
+            case SINGLE -> start(GameSession.single(data, menu.name(), options.seed(), options.level()));
             case HOST -> host(menu.name());
             case JOIN -> join();
             case NAME, ADDRESS -> throw new IllegalStateException("Felder sind oben schon behandelt");
@@ -166,7 +171,7 @@ final class TerraGame extends ApplicationAdapter {
 
     private void host(String name) {
         try {
-            start(GameSession.host(data, name, options.seed(), options.port()));
+            start(GameSession.host(data, name, options.seed(), options.level(), options.port()));
         } catch (IOException e) {
             Gdx.app.error(TITLE, "Hosten nicht möglich", e);
             menu.showMessage(texts.get("menu.port_in_use", Integer.toString(options.port())));
@@ -191,6 +196,7 @@ final class TerraGame extends ApplicationAdapter {
         secondsOverTcp = 0;
         helpSeconds = HELP_SECONDS;
         view = new BattleView(data);
+        dungeonHud = new DungeonHud(data.dungeon().biome());
         controls = new PlayerControls(data.weapons().size());
         Gdx.input.setInputProcessor(null);
         Gdx.graphics.setSystemCursor(SystemCursor.Crosshair);
@@ -258,6 +264,30 @@ final class TerraGame extends ApplicationAdapter {
         } else if (Gdx.input.isKeyJustPressed(Keys.ESCAPE)) {
             stop();
             Gdx.input.setInputProcessor(new MenuInput(menu, this::activateMenu));
+        } else if (session.client().status() == GameClient.Status.PLAYING) {
+            handleDungeonKeys(session.client());
+        }
+    }
+
+    /** Alles im Dungeon selbst läuft über die Eingaben der Figur, hier geht es nur um Aufbruch und Abfrage. */
+    private void handleDungeonKeys(GameClient client) {
+        if (Gdx.input.isKeyJustPressed(Keys.R)) {
+            client.answer(true);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.N)) {
+            client.answer(false);
+        }
+        if (client.dungeon() != null || client.usable() == null) {
+            return;
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.LEFT)) {
+            dungeonHud.changeLevel(client, -1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.RIGHT)) {
+            dungeonHud.changeLevel(client, 1);
+        }
+        if (Gdx.input.isKeyJustPressed(Keys.E)) {
+            client.requestDungeon(dungeonHud.level(client));
         }
     }
 
@@ -282,14 +312,29 @@ final class TerraGame extends ApplicationAdapter {
     private void renderWorld() {
         GameClient client = session.client();
         TileMap map = client.map();
-        if (world == null) {
-            world = new WorldRenderer(map, client.worldSeed(), graphics, moods);
+        if (world == null || shownVisit != client.visit()) {
+            if (world != null) {
+                world.dispose();
+                view.clear();
+            }
+            world = new WorldRenderer(map, client.worldSeed(), data.dungeon(), graphics, moods);
+            shownVisit = client.visit();
         }
+        for (Message.TileChanged changed : client.drainTileChanges()) {
+            world.change(changed.x(), changed.y(), changed.type());
+            view.showChange(changed);
+        }
+        dungeonHud.update(client, Gdx.graphics.getDeltaTime());
         // Figur und Kamera runden dieselbe Position, sonst zittert die Figur gegen den Hintergrund.
         Prediction own = client.prediction();
         float alpha = timestep.alpha();
         int x = Math.round(own.renderX(alpha));
         int y = Math.round(own.renderY(alpha));
+        GameClient.RemotePlayer watched = client.watched(alpha);
+        if (watched != null) {
+            x = Math.round(watched.state().x());
+            y = Math.round(watched.state().y());
+        }
         view.update(client, alpha, Gdx.graphics.getDeltaTime(), x, y);
         camera = CameraView.follow(x, y, map.pixelWidth(), map.pixelHeight());
         controls.aimFrom(camera, x, y);
@@ -298,16 +343,19 @@ final class TerraGame extends ApplicationAdapter {
         }
         double hour = graphicsPanel.shownHour(serverHour(client));
         String place = graphicsPanel.place();
+        if (place == null && client.dungeon() != null) {
+            place = data.dungeon().biome();
+        }
         if (benchmark != null) {
             Benchmark.Step step = benchmark.step();
             hour = step.hour();
-            place = step.place();
+            place = step.room() != null ? place : step.place();
             if (graphics.quality() != step.quality()) {
                 graphics.setQuality(step.quality());
             }
         }
         world.render(new WorldRenderer.Scene(camera, view.figures(), view.marks(), view.glows(), view.bursts(),
-                hour, place, Gdx.graphics.getDeltaTime()));
+                hour, place, client.trapTick(), Gdx.graphics.getDeltaTime()));
     }
 
     private double serverHour(GameClient client) {
@@ -344,11 +392,12 @@ final class TerraGame extends ApplicationAdapter {
                 }
                 if (client.map() != null) {
                     hud.draw(overlay, batch, texts, client, view);
+                    dungeonHud.draw(overlay, batch, texts, client);
                 }
                 if (secondsOverTcp > UDP_HINT_SECONDS) {
-                    overlay.drawBottom(batch, texts.get("hint.tcp_only"));
+                    overlay.drawHelp(batch, texts.get("hint.tcp_only"), texts.get("hint.tcp_only2"));
                 } else if (helpSeconds > 0 && benchmark == null) {
-                    overlay.drawBottom(batch, texts.get("hint.fight"), texts.get("hint.controls"));
+                    overlay.drawHelp(batch, texts.get("hint.move"), texts.get("hint.fight"), texts.get("hint.keys"));
                 }
                 List<String> lines = new ArrayList<>();
                 if (session.inviteAddress() != null) {

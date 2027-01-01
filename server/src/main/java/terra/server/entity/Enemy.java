@@ -58,6 +58,8 @@ public final class Enemy {
     private final Map<Integer, Double> threat = new HashMap<>();
     private Deque<Tile> path = new ArrayDeque<>();
     private int nextPathTick;
+    /** Besonders zähe Gegner haben mehr als 1. */
+    private final double toughness;
     private double maxHealth;
     private double health;
     private float x;
@@ -76,10 +78,12 @@ public final class Enemy {
     private EnemyAction action = EnemyAction.IDLE;
     private int actionStart;
 
-    public Enemy(int id, int type, EnemyConfig config, double maxHealth, double damage, float x, float y, int tick) {
+    public Enemy(int id, int type, EnemyConfig config, double toughness, double maxHealth, double damage,
+                 float x, float y, int tick) {
         this.id = id;
         this.type = type;
         this.config = config;
+        this.toughness = toughness;
         this.maxHealth = maxHealth;
         this.health = maxHealth;
         this.damage = damage;
@@ -113,6 +117,10 @@ public final class Enemy {
 
     public double maxHealth() {
         return maxHealth;
+    }
+
+    public double toughness() {
+        return toughness;
     }
 
     public boolean isDead() {
@@ -298,7 +306,7 @@ public final class Enemy {
         double bestScore = Double.MAX_VALUE;
         for (ServerPlayer player : world.players()) {
             PlayerState state = player.state();
-            if (state.isDowned()) {
+            if (state.isOut()) {
                 continue;
             }
             double distance = Math.hypot(state.x() - x, state.y() - y);

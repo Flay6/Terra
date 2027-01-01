@@ -83,6 +83,13 @@ public final class ArtGenerator {
             case FIREBALL -> Weapons.fireball(width, height, column);
             case SPORE -> Weapons.orb(width, height, column, 0xa01c7c, 0xff5cc8, 0xffe0f4);
             case SLASH -> Weapons.slash(width, column);
+            case SPIKES -> Furnishings.spikes(width, column);
+            case GATE -> Furnishings.gate(width, height, column);
+            case CHEST -> Furnishings.chest(width, height, column == 1);
+            case RUNE -> Furnishings.rune(width, height, seed, column == 1);
+            case RUNE_GLOW -> Furnishings.runeGlow(column);
+            case PORTAL -> Furnishings.portal(width, height);
+            case PORTAL_GLOW -> Furnishings.portalGlow(width, height, column, sheet.columns());
         };
     }
 }
