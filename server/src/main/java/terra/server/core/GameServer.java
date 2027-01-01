@@ -27,7 +27,10 @@ import terra.shared.net.MessageCodec;
 import terra.shared.net.PlayerNames;
 import terra.shared.net.ProtocolException;
 import terra.shared.net.WorldState;
+import terra.shared.world.MapNode;
+import terra.shared.world.MapProgress;
 import terra.shared.world.Pathfinder.Tile;
+import terra.shared.world.WorldMap;
 
 /**
  * Maßgebliche Simulation. Außer {@link #accept} darf nur ein einziger Thread die Methoden aufrufen.
@@ -43,6 +46,8 @@ public final class GameServer {
      * Portal, die der Server noch nicht verrechnet hat.
      */
     private static final int REQUEST_TICKS = GameConstants.TICKS_PER_SECOND / 2;
+    /** Pause zwischen zwei Markierungen eines Spielers auf der Weltkarte. */
+    private static final int PING_PAUSE_TICKS = GameConstants.TICKS_PER_SECOND / 2;
 
     private final long worldSeed;
     private final int dataChecksum;
@@ -54,7 +59,10 @@ public final class GameServer {
     private ReadyVote vote;
     private Message.ReadyCheck sentVote = Message.ReadyCheck.NONE;
     private int nextVoteTick;
-    private int unlockedLevel;
+    private final WorldMap worldMap;
+    private final int worldMapChecksum;
+    /** Gehört der Welt, also allen Spielern gemeinsam. */
+    private final MapProgress progress;
     private final Queue<Connection> newConnections = new ConcurrentLinkedQueue<>();
     private final List<ClientSession> sessions = new ArrayList<>();
     /** Wer gerade im Dungeon ist. Alle anderen sind in der Basis. */
@@ -66,16 +74,15 @@ public final class GameServer {
         this(worldSeed, data, 1);
     }
 
-    /** @param unlockedLevel höchstes Level, das die Gruppe schon betreten darf */
-    public GameServer(long worldSeed, GameData data, int unlockedLevel) {
-        if (unlockedLevel < 1 || unlockedLevel > MessageCodec.MAX_LEVEL) {
-            throw new IllegalArgumentException("Ungültiges Level: " + unlockedLevel);
-        }
+    /** @param freeLevel bis zu diesem Level sind alle Knoten der Weltkarte von Anfang an offen */
+    public GameServer(long worldSeed, GameData data, int freeLevel) {
         this.worldSeed = worldSeed;
         this.dataChecksum = data.checksum();
         this.data = data;
         this.base = Area.base(worldSeed, data);
-        this.unlockedLevel = unlockedLevel;
+        this.worldMap = new WorldMap(worldSeed, data.worldMap());
+        this.worldMapChecksum = worldMap.checksum();
+        this.progress = new MapProgress(freeLevel);
     }
 
     /** Meldet eine neue Verbindung an. Aus jedem Thread aufrufbar. */
@@ -162,26 +169,32 @@ public final class GameServer {
 
     private void checkRequests() {
         for (ClientSession session : sessionsIn(base)) {
-            int level = session.requestedLevel(tick);
-            if (level > 0) {
-                requestDungeon(session, level);
+            int node = session.requestedNode(tick);
+            if (node != MapNode.BASE) {
+                requestDungeon(session, node);
             }
         }
     }
 
-    private void requestDungeon(ClientSession session, int level) {
+    private void requestDungeon(ClientSession session, int node) {
         PlayerState state = session.player().state();
         Tile portal = Usable.near(base.map(), state.x(), state.y());
         // Ein ehrlicher Client kann hier landen, wenn jemand anders schneller war. Das ist kein Regelverstoß.
-        if (dungeon == null && level <= unlockedLevel && !state.isOut() && portal != null) {
+        if (dungeon == null && isOpen(node) && !state.isOut() && portal != null) {
             session.forgetRequest();
-            startVote(level, session.player().id());
+            startVote(node, session.player().id());
         }
     }
 
-    private void startVote(int level, int playerId) {
+    /** Gibt es den Knoten und ist er freigeschaltet? */
+    private boolean isOpen(int id) {
+        MapNode node = worldMap.node(id);
+        return node != null && progress.status(worldMap, node) != MapProgress.Status.LOCKED;
+    }
+
+    private void startVote(int node, int playerId) {
         if (vote == null && tick >= nextVoteTick) {
-            vote = new ReadyVote(level, playerId, tick + GameConstants.ticks(data.dungeon().readySeconds()));
+            vote = new ReadyVote(node, playerId, tick + GameConstants.ticks(data.dungeon().readySeconds()));
         }
     }
 
@@ -198,7 +211,7 @@ public final class GameServer {
 
     /** Aufgebrochen wird in der Basis, zurückgekehrt aus dem Dungeon. */
     private Area voteArea() {
-        return vote.level() > 0 ? base : dungeon;
+        return vote.node() == MapNode.BASE ? dungeon : base;
     }
 
     private void endVote() {
@@ -210,12 +223,12 @@ public final class GameServer {
         if (vote != null) {
             List<ServerPlayer> voters = playersIn(voteArea());
             if (vote.isUnanimous(voters)) {
-                int level = vote.level();
+                int node = vote.node();
                 endVote();
-                if (level > 0) {
-                    startDungeon(level);
-                } else {
+                if (node == MapNode.BASE) {
                     endDungeon(dungeon.run().isCompleted() ? DungeonResult.COMPLETED : DungeonResult.ABANDONED);
+                } else {
+                    startDungeon(worldMap.node(node));
                 }
             } else if (voters.isEmpty() || vote.isExpired(tick)) {
                 endVote();
@@ -228,9 +241,9 @@ public final class GameServer {
         }
     }
 
-    private void startDungeon(int level) {
+    private void startDungeon(MapNode node) {
         List<ClientSession> group = sessionsIn(base);
-        dungeon = Area.dungeon(worldSeed, level, data, group.size(), tick);
+        dungeon = Area.dungeon(worldSeed, node, data, group.size(), tick);
         travellers.addAll(group);
         group.forEach(session -> enter(session, dungeon));
         broadcast(progress());
@@ -238,20 +251,20 @@ public final class GameServer {
 
     private void endDungeon(DungeonResult result) {
         DungeonRun run = dungeon.run();
-        if (result == DungeonResult.COMPLETED && dungeon.level() == unlockedLevel) {
-            unlockedLevel = Math.min(MessageCodec.MAX_LEVEL, unlockedLevel + 1);
+        if (result == DungeonResult.COMPLETED && progress.complete(dungeon.node())) {
+            broadcast(new Message.NodesCompleted(List.of(dungeon.node())));
         }
         for (ClientSession session : sessionsIn(dungeon)) {
             travellers.remove(session);
             enter(session, base);
-            session.send(new Message.DungeonEnded(result, dungeon.level(), run.seconds(tick), dungeon.battle().kills(),
+            session.send(new Message.DungeonEnded(result, dungeon.node(), run.seconds(tick), dungeon.battle().kills(),
                     run.chestsOpenedBy(session.player().id()), run.chestCount()));
         }
         closeDungeon();
     }
 
     private void closeDungeon() {
-        if (vote != null && vote.level() == 0) {
+        if (vote != null && vote.node() == MapNode.BASE) {
             endVote();
         }
         dungeon = null;
@@ -261,12 +274,12 @@ public final class GameServer {
 
     private void enter(ClientSession session, Area area) {
         ServerPlayer player = session.player();
-        session.enter(area.level(), area.startChecksum(),
+        session.enter(area.node(), area.startChecksum(),
                 area.spawn(player.slot(), player.state().weapon(), data));
     }
 
     private Message.Progress progress() {
-        return new Message.Progress(unlockedLevel, dungeon == null ? 0 : dungeon.level());
+        return new Message.Progress(progress.freeLevel(), dungeon == null ? MapNode.BASE : dungeon.node());
     }
 
     private void readMessages(ClientSession session) {
@@ -311,7 +324,15 @@ public final class GameServer {
             case Message.StartDungeon start -> {
                 requireJoined(session);
                 if (areaOf(session) == base) {
-                    session.request(start.level(), tick + REQUEST_TICKS);
+                    session.request(start.node(), tick + REQUEST_TICKS);
+                }
+            }
+            case Message.PingNode ping -> {
+                requireJoined(session);
+                if (areaOf(session) == base && worldMap.node(ping.node()) != null
+                        && session.mayPing(tick, PING_PAUSE_TICKS)) {
+                    Message.NodePinged pinged = new Message.NodePinged(session.player().id(), ping.node());
+                    sessionsIn(base).forEach(present -> present.send(pinged));
                 }
             }
             case Message.Answer answer -> {
@@ -355,7 +376,7 @@ public final class GameServer {
         }
         ServerPlayer player = new ServerPlayer(nextPlayerId++, slot, PlayerNames.unique(hello.name(), names),
                 base.spawn(slot, 0, data));
-        session.send(new Message.Welcome(player.id(), worldSeed));
+        session.send(new Message.Welcome(player.id(), worldSeed, worldMapChecksum));
         for (ClientSession other : sessions) {
             if (other.player() != null) {
                 session.send(joined(other.player()));
@@ -364,9 +385,18 @@ public final class GameServer {
         session.join(player);
         broadcast(joined(player));
         session.send(progress());
+        sendCompleted(session);
         session.send(sentVote);
         // Läuft gerade ein Dungeon, wartet der Neue hier auf die anderen.
         enter(session, base);
+    }
+
+    private void sendCompleted(ClientSession session) {
+        List<Integer> nodes = progress.completed();
+        for (int from = 0; from < nodes.size(); from += MessageCodec.MAX_COMPLETED_NODES) {
+            session.send(new Message.NodesCompleted(
+                    nodes.subList(from, Math.min(nodes.size(), from + MessageCodec.MAX_COMPLETED_NODES))));
+        }
     }
 
     private static Message.PlayerJoined joined(ServerPlayer player) {

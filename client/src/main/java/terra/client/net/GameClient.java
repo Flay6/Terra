@@ -5,8 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import terra.shared.data.AttackConfig;
 import terra.shared.combat.HitTest;
+import terra.shared.core.GameConstants;
+import terra.shared.data.AttackConfig;
 import terra.shared.data.GameData;
 import terra.shared.dungeon.Dungeon;
 import terra.shared.dungeon.DungeonGenerator;
@@ -23,9 +24,13 @@ import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.ProtocolException;
 import terra.shared.net.WorldState;
-import terra.shared.world.TestMapGenerator;
+import terra.shared.world.MapNode;
+import terra.shared.world.MapProgress;
 import terra.shared.world.Pathfinder.Tile;
+import terra.shared.world.TestMapGenerator;
 import terra.shared.world.TileMap;
+import terra.shared.world.TileType;
+import terra.shared.world.WorldMap;
 
 /** Spielsitzung aus Sicht des Clients, ohne Grafik und damit testbar. */
 public final class GameClient {
@@ -62,6 +67,15 @@ public final class GameClient {
     public record RemoteEnemy(int id, EnemyState state, float actionTicks) {
     }
 
+    /** Ein Spieler zeigt gerade auf diesen Knoten der Weltkarte. */
+    public record MapPing(Message.PlayerJoined player, int node) {
+    }
+
+    private record TimedPing(int node, long endTick) {
+    }
+
+    /** So lange bleibt eine Markierung auf der Weltkarte stehen. */
+    private static final int PING_TICKS = 8 * GameConstants.TICKS_PER_SECOND;
     /** Jedes Paket enthält die Eingaben von zwei Ticks neu, dazu alle noch unbestätigten. */
     private static final int INPUT_INTERVAL_TICKS = 2;
     /** So alt darf der Stand höchstens sein, auf den sich ein Zustandsupdate bezieht. */
@@ -78,7 +92,11 @@ public final class GameClient {
     /** {@code null} in der Basis. */
     private Dungeon dungeon;
     private int visit;
-    private Message.Progress progress = new Message.Progress(1, 0);
+    private Message.Progress progress = new Message.Progress(1, MapNode.BASE);
+    private WorldMap worldMap;
+    private MapProgress mapProgress = new MapProgress(1);
+    /** Letzte Markierung je Spieler. */
+    private final Map<Integer, TimedPing> pings = new TreeMap<>();
     private Message.ReadyCheck readyCheck = Message.ReadyCheck.NONE;
     private Message.DungeonEnded lastResult;
     private final List<Message.TileChanged> tileChanges = new ArrayList<>();
@@ -152,6 +170,23 @@ public final class GameClient {
         return progress;
     }
 
+    /** Weltkarte, ab Status {@link Status#PLAYING} gesetzt. */
+    public WorldMap worldMap() {
+        return worldMap;
+    }
+
+    /** Was auf der Weltkarte geschafft und offen ist, für alle Spieler gleich. */
+    public MapProgress mapProgress() {
+        return mapProgress;
+    }
+
+    /** Aktuelle Markierungen auf der Weltkarte, höchstens eine je Spieler. */
+    public List<MapPing> pings() {
+        return pings.entrySet().stream()
+                .filter(entry -> entry.getValue().endTick() > ticks && players.containsKey(entry.getKey()))
+                .map(entry -> new MapPing(players.get(entry.getKey()), entry.getValue().node())).toList();
+    }
+
     /** Laufende Bereit-Abfrage oder {@link Message.ReadyCheck#NONE}. */
     public Message.ReadyCheck readyCheck() {
         return readyCheck;
@@ -160,7 +195,7 @@ public final class GameClient {
     /** Darf und muss dieser Spieler gerade noch antworten? */
     public boolean isAsked() {
         return readyCheck.isRunning() && self() != null && !readyCheck.isReady(self().slot())
-                && readyCheck.level() > 0 == (dungeon == null);
+                && readyCheck.node() == MapNode.BASE == (dungeon != null);
     }
 
     /** Auswertung des letzten Dungeons oder {@code null}. */
@@ -175,11 +210,24 @@ public final class GameClient {
         return result;
     }
 
-    /** Bittet um den Aufbruch in einen Dungeon. Ob das geht, entscheidet der Server. */
-    public void requestDungeon(int level) {
+    /** Bittet um den Aufbruch zu einem Knoten der Weltkarte. Ob das geht, entscheidet der Server. */
+    public void requestDungeon(int node) {
         if (status == Status.PLAYING) {
-            send(new Message.StartDungeon(level));
+            send(new Message.StartDungeon(node));
         }
+    }
+
+    /** Zeigt der Gruppe einen Knoten der Weltkarte. */
+    public void pingNode(int node) {
+        if (status == Status.PLAYING) {
+            send(new Message.PingNode(node));
+        }
+    }
+
+    /** Steht die eigene Figur am Portal der Basis? */
+    public boolean isAtPortal() {
+        Tile tile = dungeon == null ? usable() : null;
+        return tile != null && map.get(tile.x(), tile.y()) == TileType.PORTAL;
     }
 
     public void answer(boolean ready) {
@@ -323,7 +371,14 @@ public final class GameClient {
             case Message.Welcome welcome -> start(welcome);
             case Message.EnterArea area -> enter(area);
             case Message.TileChanged changed -> change(changed);
-            case Message.Progress now -> progress = now;
+            case Message.Progress now -> update(now);
+            case Message.NodesCompleted completed -> mapProgress.completeAll(completed.nodes());
+            case Message.NodePinged pinged -> {
+                if (worldMap == null || worldMap.node(pinged.node()) == null) {
+                    throw new ProtocolException("Unbekannter Knoten: " + pinged.node());
+                }
+                pings.put(pinged.playerId(), new TimedPing(pinged.node(), ticks + PING_TICKS));
+            }
             case Message.ReadyCheck check -> readyCheck = check;
             case Message.DungeonEnded ended -> lastResult = ended;
             case Message.Snapshot snapshot -> apply(snapshot);
@@ -340,6 +395,19 @@ public final class GameClient {
         }
         playerId = welcome.playerId();
         worldSeed = welcome.worldSeed();
+        worldMap = new WorldMap(worldSeed, data.worldMap());
+        if (worldMap.checksum() != welcome.worldMapChecksum()) {
+            fail(Failure.MAP_MISMATCH);
+        }
+    }
+
+    private void update(Message.Progress now) {
+        if (now.freeLevel() != mapProgress.freeLevel()) {
+            MapProgress updated = new MapProgress(now.freeLevel());
+            updated.completeAll(mapProgress.completed());
+            mapProgress = updated;
+        }
+        progress = now;
     }
 
     /** Erzeugt die Karte des neuen Ortes und vergisst alles vom alten. */
@@ -348,8 +416,11 @@ public final class GameClient {
             throw new ProtocolException("Unerwarteter Ortswechsel");
         }
         requireKnown(area.state().weapon(), data.weapons());
-        Dungeon generated = area.level() == 0 ? null
-                : DungeonGenerator.generate(worldSeed, area.level(), area.level(), data.dungeon());
+        MapNode node = worldMap.node(area.node());
+        if (node == null && area.node() != MapNode.BASE) {
+            throw new ProtocolException("Unbekannter Knoten: " + area.node());
+        }
+        Dungeon generated = node == null ? null : DungeonGenerator.generate(worldSeed, node, data.dungeon());
         TileMap newMap = generated == null ? TestMapGenerator.generate(worldSeed) : generated.map();
         if (newMap.checksum() != area.mapChecksum()) {
             fail(Failure.MAP_MISMATCH);
@@ -368,6 +439,7 @@ public final class GameClient {
         enemies.clear();
         hits.clear();
         tileChanges.clear();
+        pings.clear();
         status = Status.PLAYING;
     }
 

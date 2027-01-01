@@ -11,7 +11,7 @@ import terra.shared.net.ServerAddress;
 
 /**
  * Startpunkt des Servers ohne Grafik. Optionen: {@code --port=<Zahl>}, {@code --seed=<Zahl>} und
- * {@code --level=<Zahl>} für das höchste freigeschaltete Dungeon-Level.
+ * {@code --level=<Zahl>}: Bis zu diesem Level ist auf der Weltkarte alles offen.
  */
 public final class ServerLauncher {
     private static final String PORT_OPTION = "--port=";

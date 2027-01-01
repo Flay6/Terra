@@ -62,7 +62,7 @@ public final class WorldRenderer implements Disposable {
     private final Scenery scenery;
     private final Trample trample;
     private final Particles particles;
-    private final SpriteAtlas atlas = new SpriteAtlas();
+    private final SpriteAtlas atlas = SpriteAtlas.ofWorld();
     private final Texture ground;
     private final Texture noise = Textures.noise();
     private final Texture glow = Textures.glow();

@@ -9,21 +9,22 @@ import terra.shared.net.Message;
 
 /** Laufende Bereit-Abfrage: Aufbruch in einen Dungeon oder gemeinsame Rückkehr. */
 final class ReadyVote {
-    private final int level;
+    private final int node;
     private final int starterId;
     private final int endTick;
     private final Set<Integer> ready = new HashSet<>();
 
-    /** @param level Level des Dungeons oder 0 für die Rückkehr */
-    ReadyVote(int level, int starterId, int endTick) {
-        this.level = level;
+    /** @param node Ziel auf der Weltkarte oder 0 für die Rückkehr */
+    ReadyVote(int node, int starterId, int endTick) {
+        this.node = node;
         this.starterId = starterId;
         this.endTick = endTick;
         ready.add(starterId);
     }
 
-    int level() {
-        return level;
+    /** Ziel auf der Weltkarte oder 0 für die Rückkehr. */
+    int node() {
+        return node;
     }
 
     void accept(int playerId) {
@@ -44,10 +45,10 @@ final class ReadyVote {
         for (ServerPlayer voter : voters) {
             slots |= isReady(voter) ? 1 << voter.slot() : 0;
         }
-        return new Message.ReadyCheck(level, starterId, endTick, slots);
+        return new Message.ReadyCheck(node, starterId, endTick, slots);
     }
 
     private boolean isReady(ServerPlayer voter) {
-        return ready.contains(voter.id()) || level == 0 && voter.state().isOut();
+        return ready.contains(voter.id()) || node == 0 && voter.state().isOut();
     }
 }

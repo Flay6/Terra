@@ -26,8 +26,12 @@ final class DungeonLayout {
         this.random = random;
     }
 
-    /** Liefert {@code null}, wenn sich die Räume in diesem Versuch gegenseitig verbaut haben. */
-    static List<Cell> tryBuild(int rooms, RoomType goal, SplitMix64 random) {
+    /**
+     * Liefert {@code null}, wenn sich die Räume in diesem Versuch gegenseitig verbaut haben.
+     *
+     * @param chambers zusätzliche Abzweige mit Schatzkammer, jeder bringt zwei weitere Räume mit
+     */
+    static List<Cell> tryBuild(int rooms, int chambers, RoomType goal, SplitMix64 random) {
         DungeonLayout layout = new DungeonLayout(random);
         int main = Math.max(5, rooms * 3 / 5);
         if (!layout.mainPath(main, goal) || !layout.branch(main, RoomType.PUZZLE)) {
@@ -39,6 +43,11 @@ final class DungeonLayout {
                     ? layout.branch(main, first[random.nextInt(first.length)])
                     : layout.add(random.nextInt(1, main - 2), RoomType.TREASURE);
             if (!added) {
+                return null;
+            }
+        }
+        for (int i = 0; i < chambers; i++) {
+            if (!layout.branch(main, RoomType.COMBAT)) {
                 return null;
             }
         }

@@ -3,6 +3,8 @@ package terra.client.net;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import terra.client.net.GameClient.Failure;
@@ -21,6 +23,8 @@ import terra.shared.net.DisconnectReason;
 import terra.shared.net.MemoryConnection;
 import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
+import terra.shared.world.MapNode;
+import terra.shared.world.WorldMap;
 
 class GameClientTest {
     private static final GameData DATA = GameData.load();
@@ -73,10 +77,65 @@ class GameClientTest {
     @Test
     void differentMapIsReported() {
         GameClient client = new GameClient(pair.client(), DATA, "Anna");
-        send(new Message.Welcome(1, 7));
+        send(welcome());
         send(new Message.EnterArea(1, 0, 12345, PlayerState.spawn(0, 0, DATA.player())));
         client.tick(PlayerInput.NONE);
         assertEquals(Failure.MAP_MISMATCH, client.failure());
+    }
+
+    @Test
+    void differentWorldMapIsReported() {
+        GameClient client = new GameClient(pair.client(), DATA, "Anna");
+        send(new Message.Welcome(1, 7, welcome().worldMapChecksum() + 1));
+        client.tick(PlayerInput.NONE);
+        assertEquals(Failure.MAP_MISMATCH, client.failure());
+    }
+
+    @Test
+    void unknownNodesAreRejected() {
+        WorldMap map = new WorldMap(7, DATA.worldMap());
+        int missing = 0;
+        while (map.node(MapNode.idOf(1, missing)) != null) {
+            missing++;
+        }
+        for (Message.FromServer message : List.of(new Message.NodePinged(1, MapNode.idOf(1, missing)),
+                new Message.EnterArea(1, MapNode.idOf(1, missing), 0, PlayerState.spawn(0, 0, DATA.player())))) {
+            MemoryConnection.Pair other = MemoryConnection.createPair();
+            GameClient client = new GameClient(other.client(), DATA, "Anna");
+            other.server().send(MessageCodec.encode(welcome()), Delivery.RELIABLE);
+            other.server().send(MessageCodec.encode(message), Delivery.RELIABLE);
+            client.tick(PlayerInput.NONE);
+            assertEquals(Failure.INVALID_MESSAGE, client.failure());
+        }
+    }
+
+    /** Der Fortschritt kommt in mehreren Nachrichten und bleibt auch bei einem neuen freien Level erhalten. */
+    @Test
+    void progressAndPingsAreCollected() {
+        WorldMap map = new WorldMap(7, DATA.worldMap());
+        int first = map.nodes(1).getFirst().id();
+        int second = map.nodes(2).getFirst().id();
+        GameClient client = new GameClient(pair.client(), DATA, "Anna");
+        send(welcome());
+        send(new Message.PlayerJoined(2, 1, "Ben"));
+        send(new Message.NodesCompleted(List.of(first)));
+        send(new Message.Progress(3, second));
+        send(new Message.NodesCompleted(List.of(second)));
+        send(new Message.NodePinged(2, first));
+        send(new Message.NodePinged(2, second));
+        client.tick(PlayerInput.NONE);
+        assertEquals(List.of(first, second), client.mapProgress().completed());
+        assertEquals(3, client.mapProgress().freeLevel());
+        assertEquals(1, client.pings().size());
+        assertEquals(second, client.pings().getFirst().node());
+        for (int i = 0; i < 600; i++) {
+            client.tick(PlayerInput.NONE);
+        }
+        assertEquals(List.of(), client.pings());
+    }
+
+    private static Message.Welcome welcome() {
+        return new Message.Welcome(1, 7, new WorldMap(7, DATA.worldMap()).checksum());
     }
 
     @Test

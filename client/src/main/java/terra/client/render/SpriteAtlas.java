@@ -1,7 +1,9 @@
 package terra.client.render;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
@@ -13,7 +15,7 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 
 /**
- * Alle Sprites auf einer einzigen Textur, damit die ganze Welt in wenigen Zeichenaufrufen entsteht.
+ * Viele Sprites auf einer einzigen Textur, damit die ganze Welt in wenigen Zeichenaufrufen entsteht.
  * Die Dateien bleiben einzeln austauschbar, gepackt wird erst beim Laden.
  */
 final class SpriteAtlas implements Disposable {
@@ -28,12 +30,20 @@ final class SpriteAtlas implements Disposable {
     private final Map<SpriteSheet, TextureRegion[][]> regions = new EnumMap<>(SpriteSheet.class);
     private final TextureRegion blob;
 
-    SpriteAtlas() {
+    /** Alles, was in der Landschaft steht oder sich darin bewegt. */
+    static SpriteAtlas ofWorld() {
+        return new SpriteAtlas(Stream.of(SpriteSheet.values()).filter(sheet -> !sheet.isGround() && !sheet.isMap())
+                .toList());
+    }
+
+    static SpriteAtlas ofMap() {
+        return new SpriteAtlas(Stream.of(SpriteSheet.values()).filter(SpriteSheet::isMap).toList());
+    }
+
+    private SpriteAtlas(List<SpriteSheet> sheets) {
         PixmapPacker packer = new PixmapPacker(SIZE, SIZE, Pixmap.Format.RGBA8888, PADDING, false);
-        for (SpriteSheet sheet : SpriteSheet.values()) {
-            if (!sheet.isGround()) {
-                pack(packer, sheet);
-            }
+        for (SpriteSheet sheet : sheets) {
+            pack(packer, sheet);
         }
         Pixmap ellipse = ellipse();
         packer.pack("blob", ellipse);
@@ -43,10 +53,8 @@ final class SpriteAtlas implements Disposable {
         }
         texture = new Texture(packer.getPages().first().getPixmap());
         texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        for (SpriteSheet sheet : SpriteSheet.values()) {
-            if (!sheet.isGround()) {
-                regions.put(sheet, regions(packer, sheet));
-            }
+        for (SpriteSheet sheet : sheets) {
+            regions.put(sheet, regions(packer, sheet));
         }
         blob = region(packer.getRect("blob"));
         packer.dispose();

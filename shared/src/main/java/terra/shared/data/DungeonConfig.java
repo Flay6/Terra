@@ -3,7 +3,6 @@ package terra.shared.data;
 /**
  * Werte aus {@code data/dungeons.json}.
  *
- * @param biome            Name der Lichtstimmung in moods.json
  * @param baseRooms        Räume auf Level 1
  * @param levelsPerRoom    nach so vielen Leveln kommt ein Raum dazu
  * @param maxRooms         feste Obergrenze
@@ -12,13 +11,17 @@ package terra.shared.data;
  * @param goalExtraEnemies zusätzliche Gegner im Zielraum
  * @param goalHealth       Faktor für das Leben der Gegner im Zielraum
  * @param bossHealth       dasselbe auf jedem 10. Level
+ * @param eliteHealth      weiterer Faktor für alle Gegner in einem Elite-Dungeon
+ * @param eliteExtraEnemies zusätzliche Gegner je Raum in einem Elite-Dungeon
+ * @param treasureChambers zusätzliche Abzweige mit Truhe in einem Schatz-Dungeon, jeder bringt zwei Räume mit
  * @param trapDamage       Grundschaden der Stacheln, wächst wie der Schaden der Gegner
  * @param trapCycleTicks   Dauer eines Ablaufs aus Ruhe, Warnung und Stoß
  * @param readySeconds     so lange läuft die Bereit-Abfrage
  */
-public record DungeonConfig(String biome, int baseRooms, int levelsPerRoom, int maxRooms, int roomEnemies,
+public record DungeonConfig(int baseRooms, int levelsPerRoom, int maxRooms, int roomEnemies,
                             int levelsPerEnemy, int maxRoomEnemies, int goalExtraEnemies, double goalHealth,
-                            double bossHealth, double trapDamage, int trapCycleTicks, int trapWarnTicks,
+                            double bossHealth, double eliteHealth, int eliteExtraEnemies,
+                            int treasureChambers, double trapDamage, int trapCycleTicks, int trapWarnTicks,
                             int trapActiveTicks, float readySeconds) {
     /** Weniger Räume reichen nicht für alle Raumtypen, mehr passen nicht sicher auf das Raster. */
     public static final int MIN_ROOMS = 7;
@@ -41,7 +44,6 @@ public record DungeonConfig(String biome, int baseRooms, int levelsPerRoom, int 
     }
 
     void validate() {
-        GameData.requirePresent("dungeons.json: biome", biome);
         range("baseRooms", baseRooms, MIN_ROOMS, MAX_ROOMS);
         range("levelsPerRoom", levelsPerRoom, 1, 10_000);
         range("maxRooms", maxRooms, baseRooms, MAX_ROOMS);
@@ -51,6 +53,9 @@ public record DungeonConfig(String biome, int baseRooms, int levelsPerRoom, int 
         range("goalExtraEnemies", goalExtraEnemies, 0, 6);
         range("goalHealth", goalHealth, 0.1, 100);
         range("bossHealth", bossHealth, 0.1, 100);
+        range("eliteHealth", eliteHealth, 1, 100);
+        range("eliteExtraEnemies", eliteExtraEnemies, 0, 6);
+        range("treasureChambers", treasureChambers, 0, (MAX_ROOMS - maxRooms) / 2);
         range("trapDamage", trapDamage, 0, 1e9);
         range("trapWarnTicks", trapWarnTicks, MIN_WARN_TICKS, 600);
         range("trapActiveTicks", trapActiveTicks, 1, 600);

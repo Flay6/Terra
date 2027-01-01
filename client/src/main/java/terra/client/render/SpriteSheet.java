@@ -62,7 +62,20 @@ public enum SpriteSheet {
     RUNE("rune", 20, 30, 2, 1),
     RUNE_GLOW("rune_glow", 10, 14, 3, 1),
     PORTAL("portal", 48, 52, 1, 1),
-    PORTAL_GLOW("portal_glow", 28, 36, 4, 1);
+    PORTAL_GLOW("portal_glow", 28, 36, 4, 1),
+    /** Weltkarte. Biome in der Reihenfolge von {@link MapArt#BIOMES}, Knoten in der von NodeType. */
+    MAP_TERRAIN("map_terrain", 128, 128, 6, 1),
+    MAP_EDGE("map_edge", 32, 128, 6, 1),
+    /** Zeilen sind die Biome. */
+    MAP_DECOR("map_decor", 24, 24, 4, 6),
+    /** Zeilen: offen, geschafft, gesperrt. */
+    MAP_NODE("map_node", 22, 22, 5, 3),
+    MAP_NODE_SMALL("map_node_small", 10, 10, 5, 3),
+    MAP_BASE("map_base", 32, 30, 1, 1),
+    MAP_SELECTION("map_selection", 30, 30, 1, 1),
+    /** Hell, erst das Spiel färbt ihn. */
+    MAP_PING("map_ping", 13, 18, 1, 1),
+    MAP_FLAG("map_flag", 13, 18, 1, 1);
 
     private final String name;
     private final int frameWidth;
@@ -116,8 +129,13 @@ public enum SpriteSheet {
         return frameHeight * rows;
     }
 
-    /** Bodenflächen werden in die Karte eingerechnet, alles andere kommt in den Texturatlas. */
+    /** Bodenflächen werden in die Karte eingerechnet, alles andere kommt in einen Texturatlas. */
     boolean isGround() {
         return ordinal() >= GROUND_GRASS.ordinal() && ordinal() <= GROUND_WATER.ordinal();
+    }
+
+    /** Bilder der Weltkarte liegen in einem eigenen Atlas. */
+    boolean isMap() {
+        return ordinal() >= MAP_TERRAIN.ordinal();
     }
 }

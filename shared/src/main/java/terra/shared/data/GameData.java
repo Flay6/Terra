@@ -18,7 +18,7 @@ import com.google.gson.JsonParseException;
 /** Alle aus JSON geladenen und geprüften Spielinhalte. */
 public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig> weapons,
                        List<ProjectileConfig> projectiles, List<EnemyConfig> enemies, BalancingConfig balancing,
-                       DungeonConfig dungeon) {
+                       DungeonConfig dungeon, WorldMapConfig worldMap) {
     /** Nummern von Waffen, Geschossen und Gegnern müssen im Netzwerkformat in ein Byte passen. */
     private static final int MAX_LIST_SIZE = 127;
 
@@ -47,7 +47,8 @@ public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig
                 open("/data/projectiles.json", GameData::readProjectiles),
                 open("/data/enemies.json", GameData::readEnemies),
                 open("/data/balancing.json", GameData::readBalancing),
-                open("/data/dungeons.json", GameData::readDungeon));
+                open("/data/dungeons.json", GameData::readDungeon),
+                open("/data/worldmap.json", GameData::readWorldMap));
     }
 
     /**
@@ -103,6 +104,12 @@ public record GameData(PlayerConfig player, WorldConfig world, List<WeaponConfig
 
     static DungeonConfig readDungeon(Reader reader) {
         DungeonConfig config = parse(reader, "dungeons.json", DungeonConfig.class);
+        config.validate();
+        return config;
+    }
+
+    static WorldMapConfig readWorldMap(Reader reader) {
+        WorldMapConfig config = parse(reader, "worldmap.json", WorldMapConfig.class);
         config.validate();
         return config;
     }

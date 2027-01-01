@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import terra.shared.core.SplitMix64;
 import terra.shared.data.DungeonConfig;
 import terra.shared.data.GameData;
+import terra.shared.world.NodeType;
 import terra.shared.world.Pathfinder.Tile;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
@@ -75,5 +76,19 @@ class DungeonRulesTest {
         map.set(5, 5, TileType.CHEST_OPEN);
         assertNull(Usable.near(map, 72, 72));
         assertNull(Usable.near(map, 0, 0));
+    }
+
+    /** Nur die Zahl der Schatzkammern ändert sich, auch im größten Dungeon bleibt Platz dafür. */
+    @Test
+    void treasureNodesHaveMoreChambers() {
+        for (int level : new int[] {1, 9, 33, 500}) {
+            for (long seed = 0; seed < 25; seed++) {
+                Dungeon normal = DungeonGenerator.generate(seed, 9, level, NodeType.NORMAL, CONFIG);
+                Dungeon treasure = DungeonGenerator.generate(seed, 9, level, NodeType.TREASURE, CONFIG);
+                assertEquals(CONFIG.rooms(level), normal.rooms().size());
+                assertEquals(CONFIG.rooms(level) + 2 * CONFIG.treasureChambers(), treasure.rooms().size());
+                assertTrue(treasure.rooms().stream().filter(room -> room.type() == RoomType.TREASURE).count() >= 2);
+            }
+        }
     }
 }

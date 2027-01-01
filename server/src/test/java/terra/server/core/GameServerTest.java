@@ -25,6 +25,7 @@ import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.ProtocolException;
 import terra.shared.world.TestMapGenerator;
+import terra.shared.world.WorldMap;
 import terra.shared.world.TileMap;
 
 class GameServerTest {
@@ -38,8 +39,9 @@ class GameServerTest {
         List<Message.FromServer> messages = receive(client);
         Message.Welcome welcome = assertInstanceOf(Message.Welcome.class, messages.getFirst());
         assertEquals(42, welcome.worldSeed());
+        assertEquals(new WorldMap(42, DATA.worldMap()).checksum(), welcome.worldMapChecksum());
         Message.EnterArea area = area(messages);
-        assertEquals(0, area.level());
+        assertEquals(0, area.node());
         assertEquals(TestMapGenerator.generate(42).checksum(), area.mapChecksum());
     }
 

@@ -16,7 +16,7 @@ import terra.shared.net.ServerAddress;
  *
  * @param address Server beim Beitreten, sonst nur Vorgabe für das Menü
  * @param port    Port beim Hosten
- * @param level   höchstes freigeschaltetes Dungeon-Level (Einzelspieler und Hosten)
+ * @param level   bis zu diesem Level ist auf der Weltkarte alles offen (Einzelspieler und Hosten)
  * @param window    Fensterlage oder {@code null} für die Vorgabe
  * @param quality   Grafikstufe beim Start
  * @param benchmark Ordner für Messwerte und Bilder oder {@code null} für ein normales Spiel
@@ -29,7 +29,7 @@ record LaunchOptions(Mode mode, ServerAddress address, int port, long seed, int 
               --host[=<Port>]      direkt hosten (Standardport 47800)
               --join=<IP[:Port]>   direkt beitreten
               --seed=<Zahl>        feste Karte (Einzelspieler und Hosten)
-              --level=<Zahl>       Dungeons bis zu diesem Level freischalten (Einzelspieler und Hosten)
+              --level=<Zahl>       Weltkarte bis zu diesem Level freischalten (Einzelspieler und Hosten)
               --name=<Name>        Spielername
               --window=<Breite>x<Höhe>+<X>+<Y>
               --quality=<Stufe>    Grafikstufe low, medium oder high

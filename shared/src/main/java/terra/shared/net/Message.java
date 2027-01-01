@@ -37,25 +37,32 @@ public sealed interface Message {
         }
     }
 
-    /** Bitte um den Start eines Dungeons, nur am Portal der Basis möglich. */
-    record StartDungeon(int level) implements FromClient {
+    /** Bitte um den Aufbruch zu einem Knoten der Weltkarte, nur am Portal der Basis möglich. */
+    record StartDungeon(int node) implements FromClient {
     }
 
     /** Antwort auf die laufende Bereit-Abfrage. Ein Nein beendet sie für alle. */
     record Answer(boolean ready) implements FromClient {
     }
 
-    /** Aufnahme ins Spiel, danach folgt {@link EnterArea}. */
-    record Welcome(int playerId, long worldSeed) implements FromServer {
+    /** Zeigt der Gruppe in der Basis einen Knoten auf der Weltkarte. */
+    record PingNode(int node) implements FromClient {
+    }
+
+    /**
+     * Aufnahme ins Spiel, danach folgt {@link EnterArea}. Die Weltkarte erzeugt der Empfänger selbst und
+     * vergleicht die Prüfsumme.
+     */
+    record Welcome(int playerId, long worldSeed, int worldMapChecksum) implements FromServer {
     }
 
     /**
      * Der Empfänger ist jetzt an einem anderen Ort. Er erzeugt die Karte selbst und vergleicht die Prüfsumme.
      *
      * @param visit zählt die Ortswechsel des Empfängers, damit verspätete UDP-Pakete auffallen
-     * @param level Level des Dungeons oder 0 für die Basis
+     * @param node  Knoten der Weltkarte mit dem Dungeon oder 0 für die Basis
      */
-    record EnterArea(int visit, int level, int mapChecksum, PlayerState state) implements FromServer {
+    record EnterArea(int visit, int node, int mapChecksum, PlayerState state) implements FromServer {
     }
 
     /** Ein Tile am Ort des Empfängers hat sich geändert, zum Beispiel ein Tor oder die eigene Truhe. */
@@ -63,23 +70,34 @@ public sealed interface Message {
     }
 
     /**
-     * Fortschritt der Welt.
+     * Fortschritt der Welt, dazu gehören die {@link NodesCompleted geschafften Knoten}.
      *
-     * @param unlockedLevel höchstes freigeschaltetes Level
-     * @param activeLevel   Level des Dungeons, in dem die Gruppe gerade ist, sonst 0
+     * @param freeLevel  bis zu diesem Level sind alle Knoten offen, auch ohne geschaffte Nachbarn
+     * @param activeNode Knoten, in dessen Dungeon die Gruppe gerade ist, sonst 0
      */
-    record Progress(int unlockedLevel, int activeLevel) implements FromServer {
+    record Progress(int freeLevel, int activeNode) implements FromServer {
+    }
+
+    /** Weitere geschaffte Knoten. Nach dem Beitritt kommen alle bisherigen, wenn nötig in mehreren Nachrichten. */
+    record NodesCompleted(List<Integer> nodes) implements FromServer {
+        public NodesCompleted {
+            nodes = List.copyOf(nodes);
+        }
+    }
+
+    /** Ein Spieler zeigt auf einen Knoten der Weltkarte. */
+    record NodePinged(int playerId, int node) implements FromServer {
     }
 
     /**
      * Stand der Bereit-Abfrage.
      *
-     * @param level      Level des Dungeons oder 0 für die Rückkehr zur Basis
+     * @param node       Ziel auf der Weltkarte oder 0 für die Rückkehr zur Basis
      * @param starterId  Spieler, der gefragt hat
      * @param endTick    Server-Tick, zu dem die Abfrage verfällt, 0 = keine Abfrage mehr
      * @param readySlots ein Bit je Platz der Spieler, die schon bereit sind
      */
-    record ReadyCheck(int level, int starterId, int endTick, int readySlots) implements FromServer {
+    record ReadyCheck(int node, int starterId, int endTick, int readySlots) implements FromServer {
         public static final ReadyCheck NONE = new ReadyCheck(0, 0, 0, 0);
 
         public boolean isRunning() {
@@ -92,7 +110,7 @@ public sealed interface Message {
     }
 
     /** Auswertung nach einem Dungeon. {@code chests} zählt nur die vom Empfänger geöffneten Truhen. */
-    record DungeonEnded(DungeonResult result, int level, int seconds, int kills, int chests, int allChests)
+    record DungeonEnded(DungeonResult result, int node, int seconds, int kills, int chests, int allChests)
             implements FromServer {
     }
 

@@ -7,6 +7,8 @@ import java.util.List;
 import terra.shared.core.SplitMix64;
 import terra.shared.data.DungeonConfig;
 import terra.shared.dungeon.DungeonLayout.Cell;
+import terra.shared.world.MapNode;
+import terra.shared.world.NodeType;
 import terra.shared.world.Pathfinder.Tile;
 import terra.shared.world.TileMap;
 import terra.shared.world.TileType;
@@ -45,6 +47,7 @@ public final class DungeonGenerator {
 
     private final long seed;
     private final int level;
+    private final NodeType type;
     private final List<Cell> cells;
     private final int width;
     private final int height;
@@ -53,11 +56,12 @@ public final class DungeonGenerator {
     private final List<Room> rooms = new ArrayList<>();
     private final List<List<Tile>> gates = new ArrayList<>();
 
-    private DungeonGenerator(long seed, int level, List<Cell> cells) {
+    private DungeonGenerator(long seed, int level, NodeType type, List<Cell> cells) {
         int firstColumn = cells.stream().mapToInt(Cell::column).min().orElseThrow();
         int firstRow = cells.stream().mapToInt(Cell::row).min().orElseThrow();
         this.seed = seed;
         this.level = level;
+        this.type = type;
         this.cells = cells.stream().map(cell -> new Cell(cell.column() - firstColumn, cell.row() - firstRow,
                 cell.parent(), cell.type())).toList();
         this.width = (this.cells.stream().mapToInt(Cell::column).max().orElseThrow() + 1) * CELL_WIDTH;
@@ -70,18 +74,24 @@ public final class DungeonGenerator {
         return SplitMix64.mix(worldSeed + SplitMix64.mix(nodeId));
     }
 
-    public static Dungeon generate(long worldSeed, long nodeId, int level, DungeonConfig config) {
+    /** Dungeon hinter einem Knoten der Weltkarte. */
+    public static Dungeon generate(long worldSeed, MapNode node, DungeonConfig config) {
+        return generate(worldSeed, node.id(), node.level(), node.type(), config);
+    }
+
+    static Dungeon generate(long worldSeed, long nodeId, int level, NodeType type, DungeonConfig config) {
         if (level < 1) {
             throw new IllegalArgumentException("Ungültiges Level: " + level);
         }
         long seed = seedOf(worldSeed, nodeId);
         RoomType goal = DungeonConfig.isBossLevel(level) ? RoomType.BOSS : RoomType.GOAL;
+        int chambers = type == NodeType.TREASURE ? config.treasureChambers() : 0;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             long attemptSeed = seed + attempt;
-            List<Cell> cells = DungeonLayout.tryBuild(config.rooms(level), goal,
+            List<Cell> cells = DungeonLayout.tryBuild(config.rooms(level), chambers, goal,
                     SplitMix64.stream(attemptSeed, STREAM_LAYOUT));
             if (cells != null) {
-                Dungeon dungeon = new DungeonGenerator(attemptSeed, level, cells).build();
+                Dungeon dungeon = new DungeonGenerator(attemptSeed, level, type, cells).build();
                 if (DungeonCheck.isPlayable(dungeon)) {
                     return dungeon;
                 }
@@ -107,7 +117,8 @@ public final class DungeonGenerator {
         finished.forEach(this::placeTorches);
         growForest();
         Room start = finished.getFirst();
-        return new Dungeon(level, new TileMap(width, height, tiles, start.centerX(), start.centerY() - 1), finished);
+        return new Dungeon(level, type, new TileMap(width, height, tiles, start.centerX(), start.centerY() - 1),
+                finished);
     }
 
     private void placeRooms() {

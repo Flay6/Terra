@@ -71,6 +71,13 @@ final class PlayerControls {
         return new PlayerInput(buttons, aim, weapon, 0);
     }
 
+    /** Steht still, zum Beispiel vor der Weltkarte. Angefangene Tastendrücke verfallen. */
+    PlayerInput idle() {
+        useTapped = false;
+        actions.clear();
+        return new PlayerInput(0, aim, weapon, 0);
+    }
+
     private static int held(int key, int button) {
         return Gdx.input.isKeyPressed(key) ? button : 0;
     }

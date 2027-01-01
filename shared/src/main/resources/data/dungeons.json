@@ -1,5 +1,4 @@
 {
-  "biome": "forest",
   "baseRooms": 7,
   "levelsPerRoom": 3,
   "maxRooms": 18,
@@ -9,6 +8,9 @@
   "goalExtraEnemies": 2,
   "goalHealth": 1.4,
   "bossHealth": 2.5,
+  "eliteHealth": 1.5,
+  "eliteExtraEnemies": 1,
+  "treasureChambers": 1,
   "trapDamage": 12,
   "trapCycleTicks": 150,
   "trapWarnTicks": 40,

@@ -17,10 +17,13 @@ import org.junit.jupiter.api.Test;
 import terra.client.core.LaunchOptions.Mode;
 import terra.client.net.GameClient;
 import terra.client.render.Effect;
+import terra.client.render.MapArt;
 import terra.client.render.Quality;
 import terra.client.ui.MainMenu;
 import terra.shared.data.GameData;
 import terra.shared.net.DungeonResult;
+import terra.shared.world.MapProgress;
+import terra.shared.world.NodeType;
 import terra.shared.net.ServerAddress;
 
 class LaunchOptionsTest {
@@ -79,7 +82,17 @@ class LaunchOptionsTest {
         for (DungeonResult result : DungeonResult.values()) {
             assertTrue(texts.containsKey("result." + result.name().toLowerCase(Locale.ROOT)), result.name());
         }
-        assertTrue(texts.containsKey("biome." + GameData.load().dungeon().biome()));
+        for (String biome : GameData.load().worldMap().biomes()) {
+            assertTrue(texts.containsKey("biome." + biome), biome);
+            assertTrue(MapArt.BIOMES.contains(biome), biome);
+        }
+        for (NodeType type : NodeType.values()) {
+            assertTrue(texts.containsKey("node." + type.name().toLowerCase(Locale.ROOT)), type.name());
+            assertTrue(texts.containsKey("node." + type.name().toLowerCase(Locale.ROOT) + ".info"), type.name());
+        }
+        for (MapProgress.Status status : MapProgress.Status.values()) {
+            assertTrue(texts.containsKey("map.status." + status.name().toLowerCase(Locale.ROOT)), status.name());
+        }
     }
 
     private static LaunchOptions parse(String... arguments) {

@@ -1,0 +1,12 @@
+{
+  "biomes": ["forest", "cave", "desert", "ice", "volcano", "shadow"],
+  "levelsPerBiome": 20,
+  "minNodes": 3,
+  "maxNodes": 5,
+  "bossNodes": 2,
+  "firstSpecialLevel": 2,
+  "normalWeight": 58,
+  "eliteWeight": 17,
+  "treasureWeight": 15,
+  "merchantWeight": 10
+}
