@@ -16,16 +16,24 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
 
+import terra.shared.data.DungeonConfig;
+import terra.shared.dungeon.TrapCycle;
 import terra.shared.world.TileMap;
+import terra.shared.world.TileType;
 
 /**
  * Zeichnet die Welt in mehreren Durchgängen: Welt, Schatten, Lichtkarte, Sonnenstrahlen, Partikel,
  * Bloom, Farbkorrektur. Alles läuft in der internen Auflösung, vergrößert wird erst am Ende.
  */
 public final class WorldRenderer implements Disposable {
-    /** Alles, was ein Bild außer der Karte braucht. {@code place} ist {@code null} für die Tageszeit. */
+    /**
+     * Alles, was ein Bild außer der Karte braucht.
+     *
+     * @param place    {@code null} für die Tageszeit
+     * @param trapTick Tick, zu dem die Stacheln gezeigt werden
+     */
     public record Scene(CameraView camera, List<Figure> figures, List<Mark> marks, List<Glow> glows, Bursts bursts,
-                        double hour, String place, float delta) {
+                        double hour, String place, int trapTick, float delta) {
     }
 
     private static final int WIDTH = PixelViewport.WIDTH;
@@ -41,11 +49,14 @@ public final class WorldRenderer implements Disposable {
     private static final int TORCH_LIGHT_HEIGHT = 22;
     private static final int TORCH_LIGHT_RADIUS = 108;
     private static final int TORCH_FLAME_HEIGHT = 17;
+    private static final int PORTAL_GLOW_HEIGHT = 5;
+    private static final int RUNE_GLOW_HEIGHT = 9;
     /** Wert in der Höhe des Weltbildes, ab dem ein Pixel von selbst leuchtet, siehe compose.frag. */
     private static final float EMISSIVE = 1;
     private static final float SHADOW_BLUR = 0.85f;
 
     private final TileMap map;
+    private final DungeonConfig traps;
     private final GraphicsSettings settings;
     private final LightMoods moods;
     private final Scenery scenery;
@@ -89,8 +100,9 @@ public final class WorldRenderer implements Disposable {
     private int spriteCount;
     private int drawCalls;
 
-    public WorldRenderer(TileMap map, long seed, GraphicsSettings settings, LightMoods moods) {
+    public WorldRenderer(TileMap map, long seed, DungeonConfig traps, GraphicsSettings settings, LightMoods moods) {
         this.map = map;
+        this.traps = traps;
         this.settings = settings;
         this.moods = moods;
         Terrain terrain = new Terrain(map, seed);
@@ -99,6 +111,11 @@ public final class WorldRenderer implements Disposable {
         trample = new Trample(map.pixelWidth(), map.pixelHeight());
         particles = new Particles(seed);
         batch.setBlendFunction(GL20.GL_ONE, GL20.GL_ONE);
+    }
+
+    /** Übernimmt ein geändertes Tile in die Landschaft. */
+    public void change(int tileX, int tileY, TileType type) {
+        scenery.change(tileX, tileY, type);
     }
 
     /** Sprites im letzten Bild, für die Anzeige der Infos. */
@@ -125,7 +142,7 @@ public final class WorldRenderer implements Disposable {
         drawCalls = 0;
 
         Gdx.gl.glDisable(GL20.GL_BLEND);
-        drawWorld(camera, figures);
+        drawWorld(camera, figures, scene.trapTick());
         drawShadows(camera, figures);
         drawLight(camera, figures, scene.glows());
         compose();
@@ -158,7 +175,7 @@ public final class WorldRenderer implements Disposable {
         pass.draw(gradeShader);
     }
 
-    private void drawWorld(CameraView camera, List<Figure> figures) {
+    private void drawWorld(CameraView camera, List<Figure> figures, int trapTick) {
         worldTarget.begin();
         groundShader.bind();
         setCamera(groundShader, camera);
@@ -178,9 +195,28 @@ public final class WorldRenderer implements Disposable {
         }
         worldShader.setUniform3fv("u_figures", figureData, 0, figureData.length);
         sprites.begin(worldShader, atlas.texture());
+        drawSpikes(camera, trapTick);
         drawSorted(camera, figures);
         drawCalls += sprites.end();
         worldTarget.end();
+    }
+
+    /** Liegen flach am Boden und damit unter allen Figuren. */
+    private void drawSpikes(CameraView camera, int tick) {
+        int size = SpriteSheet.SPIKES.frameWidth();
+        for (Scenery.Spikes spikes : scenery.spikes()) {
+            if (spikes.x() + size <= camera.left() || spikes.x() >= camera.left() + WIDTH
+                    || spikes.y() + size <= camera.bottom() || spikes.y() >= camera.bottom() + HEIGHT) {
+                continue;
+            }
+            int column = switch (TrapCycle.phase(traps, spikes.type(), tick)) {
+                case REST -> 0;
+                case WARN -> tick / 6 % 2 == 0 ? 1 : 2;
+                case ACTIVE -> 3;
+            };
+            sprites.draw(atlas.get(SpriteSheet.SPIKES, column, 0), spikes.x(), spikes.y(), 0, 0, 0, 0, 0, 0);
+            spriteCount++;
+        }
     }
 
     /** Hintere Dinge zuerst. {@code figures} ist schon von hinten nach vorne sortiert. */
@@ -217,11 +253,22 @@ public final class WorldRenderer implements Disposable {
         float top = Math.min(0.9f, prop.sheet().frameHeight() / 110f);
         sprites.draw(atlas.get(prop.sheet(), prop.variant(), 0), prop.left(), prop.y(), bend, flutter, mask,
                 glimmer, 0, top);
+        if (prop.shining()) {
+            drawShining(prop);
+        }
         if (prop.sheet() == SpriteSheet.TORCH) {
             int frame = (int) (time / FLAME_FRAME_SECONDS + prop.x()) % SpriteSheet.FLAME.columns();
             sprites.draw(atlas.get(SpriteSheet.FLAME, frame, 0), prop.x() - SpriteSheet.FLAME.frameWidth() / 2f,
                     prop.y() + TORCH_FLAME_HEIGHT, bend, 0, 0, 0, EMISSIVE, EMISSIVE);
         }
+    }
+
+    private void drawShining(Prop prop) {
+        boolean portal = prop.sheet() == SpriteSheet.PORTAL;
+        SpriteSheet sheet = portal ? SpriteSheet.PORTAL_GLOW : SpriteSheet.RUNE_GLOW;
+        int frame = (int) (time * (portal ? 7 : 3) + prop.x()) % sheet.columns();
+        sprites.draw(atlas.get(sheet, frame, 0), prop.x() - sheet.frameWidth() / 2f,
+                prop.y() + (portal ? PORTAL_GLOW_HEIGHT : RUNE_GLOW_HEIGHT), 0, 0, 0, 0, EMISSIVE, EMISSIVE);
     }
 
     private static int coveredFigures(Prop tree, List<Figure> figures, int behind) {
@@ -372,6 +419,13 @@ public final class WorldRenderer implements Disposable {
             float strength = (float) flicker * (0.1f + 0.62f * mood.darkness());
             pointLight(camera, torch.x(), torch.y() + TORCH_LIGHT_HEIGHT, TORCH_LIGHT_RADIUS,
                     strength, strength * 0.62f, strength * 0.27f);
+        }
+        for (Prop thing : scenery.furniture()) {
+            if (thing.shining()) {
+                boolean portal = thing.sheet() == SpriteSheet.PORTAL;
+                float pulse = 0.42f + 0.06f * (float) Math.sin(time * 2.3 + thing.x());
+                pointLight(camera, thing.x(), thing.y() + 20, portal ? 96 : 52, pulse * 0.35f, pulse * 0.9f, pulse);
+            }
         }
         // Ein schwacher Schein hält alle Figuren auch nachts gut sichtbar.
         float around = 0.32f * mood.darkness();

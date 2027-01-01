@@ -5,29 +5,29 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-import terra.server.combat.Battle;
+import terra.server.dungeon.DungeonRun;
 import terra.server.entity.ServerPlayer;
 import terra.server.net.ClientSession;
 import terra.server.net.Interest;
 import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
-import terra.shared.entity.PlayerMovement;
+import terra.shared.dungeon.Usable;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.Spectating;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
+import terra.shared.net.DungeonResult;
 import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.PlayerNames;
 import terra.shared.net.ProtocolException;
 import terra.shared.net.WorldState;
-import terra.shared.world.TestMapGenerator;
-import terra.shared.world.TileMap;
+import terra.shared.world.Pathfinder.Tile;
 
 /**
  * Maßgebliche Simulation. Außer {@link #accept} darf nur ein einziger Thread die Methoden aufrufen.
@@ -36,29 +36,41 @@ public final class GameServer {
     /** So viele Nachrichten eines Clients werden je Tick höchstens gelesen, der Rest wartet. */
     private static final int MAX_MESSAGES_PER_TICK = 64;
     static final int LOGIN_TIMEOUT_TICKS = 5 * GameConstants.TICKS_PER_SECOND;
-    /** Versatz der Startpunkte je Platz in Pixeln, damit niemand im anderen steht. */
-    private static final int[][] SPAWN_OFFSETS = {{0, 0}, {24, 0}, {-24, 0}, {0, -24}};
+    /** Pause nach einer Bereit-Abfrage, damit niemand die anderen damit überhäuft. */
+    private static final int VOTE_PAUSE_TICKS = GameConstants.TICKS_PER_SECOND;
 
     private final long worldSeed;
-    private final TileMap map;
-    private final int mapChecksum;
     private final int dataChecksum;
     private final GameData data;
-    private final PlayerMovement movement;
-    private final Battle battle;
+    private final Area base;
+    /** {@code null}, solange niemand unterwegs ist. */
+    private Area dungeon;
+    /** {@code null}, solange keine Bereit-Abfrage läuft. */
+    private ReadyVote vote;
+    private Message.ReadyCheck sentVote = Message.ReadyCheck.NONE;
+    private int nextVoteTick;
+    private int unlockedLevel;
     private final Queue<Connection> newConnections = new ConcurrentLinkedQueue<>();
     private final List<ClientSession> sessions = new ArrayList<>();
+    /** Wer gerade im Dungeon ist. Alle anderen sind in der Basis. */
+    private final Set<ClientSession> travellers = new HashSet<>();
     private int tick;
     private int nextPlayerId = 1;
 
     public GameServer(long worldSeed, GameData data) {
+        this(worldSeed, data, 1);
+    }
+
+    /** @param unlockedLevel höchstes Level, das die Gruppe schon betreten darf */
+    public GameServer(long worldSeed, GameData data, int unlockedLevel) {
+        if (unlockedLevel < 1 || unlockedLevel > MessageCodec.MAX_LEVEL) {
+            throw new IllegalArgumentException("Ungültiges Level: " + unlockedLevel);
+        }
         this.worldSeed = worldSeed;
-        this.map = TestMapGenerator.generate(worldSeed);
-        this.mapChecksum = map.checksum();
         this.dataChecksum = data.checksum();
         this.data = data;
-        this.movement = new PlayerMovement(map, data);
-        this.battle = new Battle(map, data, movement, worldSeed);
+        this.base = Area.base(worldSeed, data);
+        this.unlockedLevel = unlockedLevel;
     }
 
     /** Meldet eine neue Verbindung an. Aus jedem Thread aufrufbar. */
@@ -73,11 +85,15 @@ public final class GameServer {
             readMessages(session);
         }
         removeClosed();
-        List<ServerPlayer> players = sessions.stream().map(ClientSession::player).filter(Objects::nonNull).toList();
-        battle.begin(tick, players);
-        players.forEach(player -> player.tick(movement, battle::release));
-        battle.tick();
-        sendHits();
+        base.tick(tick, playersIn(base));
+        sendHits(base);
+        if (dungeon != null) {
+            dungeon.tick(tick, playersIn(dungeon));
+            sendHits(dungeon);
+            sendTileChanges();
+            checkDungeon();
+        }
+        checkVote();
         if (tick % GameConstants.SNAPSHOT_INTERVAL_TICKS == 0) {
             sendSnapshots();
         }
@@ -107,9 +123,134 @@ public final class GameServer {
             if (session.player() != null) {
                 left.add(session.player().id());
             }
+            travellers.remove(session);
             return true;
         });
         left.forEach(id -> broadcast(new Message.PlayerLeft(id)));
+    }
+
+    private List<ClientSession> sessionsIn(Area area) {
+        return sessions.stream().filter(session -> session.player() != null && areaOf(session) == area).toList();
+    }
+
+    private List<ServerPlayer> playersIn(Area area) {
+        return sessionsIn(area).stream().map(ClientSession::player).toList();
+    }
+
+    private Area areaOf(ClientSession session) {
+        return travellers.contains(session) ? dungeon : base;
+    }
+
+    /** Beendet den Dungeon bei Niederlage oder wenn alle Spieler getrennt sind. */
+    private void checkDungeon() {
+        int leaving = dungeon.run().takeLeavingPlayer();
+        if (leaving != 0) {
+            startVote(0, leaving);
+        }
+        if (playersIn(dungeon).isEmpty()) {
+            closeDungeon();
+        } else if (dungeon.battle().isDefeated()) {
+            endDungeon(DungeonResult.DEFEATED);
+        }
+    }
+
+    private void requestDungeon(ClientSession session, int level) {
+        PlayerState state = session.player().state();
+        Tile portal = Usable.near(base.map(), state.x(), state.y());
+        // Ein ehrlicher Client kann hier landen, wenn jemand anders schneller war. Das ist kein Regelverstoß.
+        if (dungeon == null && level <= unlockedLevel && !state.isOut() && portal != null) {
+            startVote(level, session.player().id());
+        }
+    }
+
+    private void startVote(int level, int playerId) {
+        if (vote == null && tick >= nextVoteTick) {
+            vote = new ReadyVote(level, playerId, tick + GameConstants.ticks(data.dungeon().readySeconds()));
+        }
+    }
+
+    private void answerVote(ClientSession session, boolean ready) {
+        if (vote == null || areaOf(session) != voteArea()) {
+            return;
+        }
+        if (ready) {
+            vote.accept(session.player().id());
+        } else {
+            endVote();
+        }
+    }
+
+    /** Aufgebrochen wird in der Basis, zurückgekehrt aus dem Dungeon. */
+    private Area voteArea() {
+        return vote.level() > 0 ? base : dungeon;
+    }
+
+    private void endVote() {
+        vote = null;
+        nextVoteTick = tick + VOTE_PAUSE_TICKS;
+    }
+
+    private void checkVote() {
+        if (vote != null) {
+            List<ServerPlayer> voters = playersIn(voteArea());
+            if (vote.isUnanimous(voters)) {
+                int level = vote.level();
+                endVote();
+                if (level > 0) {
+                    startDungeon(level);
+                } else {
+                    endDungeon(dungeon.run().isCompleted() ? DungeonResult.COMPLETED : DungeonResult.ABANDONED);
+                }
+            } else if (voters.isEmpty() || vote.isExpired(tick)) {
+                endVote();
+            }
+        }
+        Message.ReadyCheck current = vote == null ? Message.ReadyCheck.NONE : vote.message(playersIn(voteArea()));
+        if (!current.equals(sentVote)) {
+            sentVote = current;
+            broadcast(current);
+        }
+    }
+
+    private void startDungeon(int level) {
+        List<ClientSession> group = sessionsIn(base);
+        dungeon = Area.dungeon(worldSeed, level, data, group.size(), tick);
+        travellers.addAll(group);
+        group.forEach(session -> enter(session, dungeon));
+        broadcast(progress());
+    }
+
+    private void endDungeon(DungeonResult result) {
+        DungeonRun run = dungeon.run();
+        if (result == DungeonResult.COMPLETED && dungeon.level() == unlockedLevel) {
+            unlockedLevel = Math.min(MessageCodec.MAX_LEVEL, unlockedLevel + 1);
+        }
+        for (ClientSession session : sessionsIn(dungeon)) {
+            travellers.remove(session);
+            enter(session, base);
+            session.send(new Message.DungeonEnded(result, dungeon.level(), run.seconds(tick), dungeon.battle().kills(),
+                    run.chestsOpenedBy(session.player().id()), run.chestCount()));
+        }
+        closeDungeon();
+    }
+
+    private void closeDungeon() {
+        if (vote != null && vote.level() == 0) {
+            endVote();
+        }
+        dungeon = null;
+        travellers.clear();
+        broadcast(progress());
+    }
+
+    private void enter(ClientSession session, Area area) {
+        ServerPlayer player = session.player();
+        session.enter(area.level(), area.startChecksum(),
+                area.spawn(player.slot(), player.state().weapon(), data));
+    }
+
+    private Message.Progress progress() {
+        return new Message.Progress(unlockedLevel, dungeon == null ? 0 : dungeon.level());
     }
 
     private void readMessages(ClientSession session) {
@@ -144,12 +285,29 @@ public final class GameServer {
                 join(session, hello);
             }
             case Message.Inputs inputs -> {
-                if (session.player() == null) {
-                    throw new ProtocolException("Eingabe vor der Anmeldung");
+                requireJoined(session);
+                // Nach einem Ortswechsel treffen noch kurz Eingaben vom alten Ort ein.
+                if (inputs.visit() == session.visit()) {
+                    session.confirmSnapshot(inputs.snapshotTick());
+                    inputs.inputs().forEach(session.player()::receive);
                 }
-                session.confirmSnapshot(inputs.snapshotTick());
-                inputs.inputs().forEach(session.player()::receive);
             }
+            case Message.StartDungeon start -> {
+                requireJoined(session);
+                if (areaOf(session) == base) {
+                    requestDungeon(session, start.level());
+                }
+            }
+            case Message.Answer answer -> {
+                requireJoined(session);
+                answerVote(session, answer.ready());
+            }
+        }
+    }
+
+    private static void requireJoined(ClientSession session) throws ProtocolException {
+        if (session.player() == null) {
+            throw new ProtocolException("Nachricht vor der Anmeldung");
         }
     }
 
@@ -180,9 +338,8 @@ public final class GameServer {
             slot++;
         }
         ServerPlayer player = new ServerPlayer(nextPlayerId++, slot, PlayerNames.unique(hello.name(), names),
-                PlayerState.spawn(map.spawnX() + SPAWN_OFFSETS[slot][0], map.spawnY() + SPAWN_OFFSETS[slot][1],
-                        data.player()));
-        session.send(new Message.Welcome(player.id(), worldSeed, mapChecksum, player.state()));
+                base.spawn(slot, 0, data));
+        session.send(new Message.Welcome(player.id(), worldSeed));
         for (ClientSession other : sessions) {
             if (other.player() != null) {
                 session.send(joined(other.player()));
@@ -190,6 +347,10 @@ public final class GameServer {
         }
         session.join(player);
         broadcast(joined(player));
+        session.send(progress());
+        session.send(sentVote);
+        // Läuft gerade ein Dungeon, wartet der Neue hier auf die anderen.
+        enter(session, base);
     }
 
     private static Message.PlayerJoined joined(ServerPlayer player) {
@@ -205,29 +366,54 @@ public final class GameServer {
     }
 
     private void sendSnapshots() {
-        Map<Integer, PlayerState> players = new TreeMap<>();
-        for (ClientSession session : sessions) {
-            if (session.player() != null) {
-                players.put(session.player().id(), session.player().state());
-            }
-        }
-        for (ClientSession session : sessions) {
-            if (session.player() != null) {
-                PlayerState viewer = session.player().state();
-                Interest interest = new Interest(viewer, map);
-                session.sendSnapshot(tick, new WorldState(players, battle.visibleEnemies(viewer, interest),
-                        battle.visibleProjectiles(viewer, interest)));
-            }
+        sendSnapshots(base);
+        if (dungeon != null) {
+            sendSnapshots(dungeon);
         }
     }
 
+    private void sendSnapshots(Area area) {
+        List<ClientSession> present = sessionsIn(area);
+        Map<Integer, PlayerState> players = states(present);
+        for (ClientSession session : present) {
+            PlayerState viewer = viewOf(session, players);
+            Interest interest = new Interest(viewer, area.map());
+            session.sendSnapshot(tick, new WorldState(players, area.battle().visibleEnemies(viewer, interest),
+                    area.battle().visibleProjectiles(viewer, interest)));
+        }
+    }
+
+    private static Map<Integer, PlayerState> states(List<ClientSession> present) {
+        Map<Integer, PlayerState> players = new TreeMap<>();
+        present.forEach(session -> players.put(session.player().id(), session.player().state()));
+        return players;
+    }
+
+    /** Ausgeschiedene sehen, was der beobachtete Mitspieler sieht. */
+    private static PlayerState viewOf(ClientSession session, Map<Integer, PlayerState> players) {
+        PlayerState own = session.player().state();
+        return own.isDead() ? players.getOrDefault(Spectating.target(players), own) : own;
+    }
+
     /** Treffer erfährt nur, wer sie sehen kann. */
-    private void sendHits() {
-        for (Message.Hit hit : battle.drainHits()) {
-            for (ClientSession session : sessions) {
-                if (session.player() != null
-                        && new Interest(session.player().state(), map).contains(hit.x(), hit.y())) {
-                    session.send(hit);
+    private void sendHits(Area area) {
+        List<Message.Hit> hits = area.battle().drainHits();
+        if (hits.isEmpty()) {
+            return;
+        }
+        List<ClientSession> present = sessionsIn(area);
+        Map<Integer, PlayerState> players = states(present);
+        for (ClientSession session : present) {
+            Interest interest = new Interest(viewOf(session, players), area.map());
+            hits.stream().filter(hit -> interest.contains(hit.x(), hit.y())).forEach(session::send);
+        }
+    }
+
+    private void sendTileChanges() {
+        for (DungeonRun.Change change : dungeon.run().drainChanges()) {
+            for (ClientSession session : sessionsIn(dungeon)) {
+                if (change.playerId() == 0 || change.playerId() == session.player().id()) {
+                    session.send(change.tile());
                 }
             }
         }

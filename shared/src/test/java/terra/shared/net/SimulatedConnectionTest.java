@@ -15,7 +15,7 @@ import terra.shared.net.SimulatedConnection.Conditions;
 class SimulatedConnectionTest {
     private static final byte[] RELIABLE = MessageCodec.encode(new Message.PlayerLeft(1));
     private static final byte[] UNRELIABLE =
-            MessageCodec.encode(new Message.Snapshot(1, 0, 0, Delta.none(), Delta.none(), Delta.none()));
+            MessageCodec.encode(new Message.Snapshot(1, 1, 0, 0, Delta.none(), Delta.none(), Delta.none()));
 
     private final MemoryConnection.Pair pair = MemoryConnection.createPair();
     private long nanos = 5;

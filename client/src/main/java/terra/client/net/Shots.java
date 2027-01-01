@@ -127,7 +127,7 @@ public final class Shots {
             float y = flight.y(age);
             boolean stopped = age > flight.config.lifeTicks() || map.blocksShotAt(x, y);
             if (flight.state.isHostile()) {
-                stopped |= !selfProtected && !self.isDowned() && HitTest.circles(x, y, self.x(), self.y(),
+                stopped |= !selfProtected && !self.isOut() && HitTest.circles(x, y, self.x(), self.y(),
                         flight.config.radius() + data.player().bodyRadius());
             } else if (flight.own && !flight.config.pierces()) {
                 stopped |= enemies.stream().anyMatch(enemy -> HitTest.circles(x, y, enemy.state().x(),

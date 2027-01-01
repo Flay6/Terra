@@ -50,6 +50,13 @@ oder ganz durchsichtig. Schatten nicht mitzeichnen, die entstehen im Spiel.
 | `shot_fireball.png` | 66x18 | 22x18 | Feuerball, 3 Animationsframes |
 | `shot_spore.png` | 42x14 | 14x14 | Spore des Sporlings, 3 Animationsframes |
 | `slash.png` | 320x80 | 80x80 | Hieb nach rechts um die Bildmitte, 4 Animationsframes |
+| `spikes.png` | 64x16 | 16x16 | Stachelfalle von oben: eingefahren, Warnung, halb, ganz ausgefahren |
+| `gate.png` | 60x28 | 20x28 | Dornentor, 3 Varianten |
+| `chest.png` | 48x22 | 24x22 | Truhe: zu, offen |
+| `rune.png` | 40x30 | 20x30 | Runenstein: dunkel, leuchtend |
+| `rune_glow.png` | 30x14 | 10x14 | Zeichen des Runensteins, 3 Animationsframes, leuchtet von selbst |
+| `portal.png` | 48x52 | 48x52 | Steinbogen ohne Leuchten |
+| `portal_glow.png` | 112x36 | 28x36 | Wirbel im Portal, 4 Animationsframes, leuchtet von selbst |
 | `ground_grass.png` | 256x256 | 256x256 | nahtlose Fläche |
 | `ground_meadow.png` | 256x256 | 256x256 | nahtlose Fläche, trockene Wiese |
 | `ground_forest.png` | 256x256 | 256x256 | nahtlose Fläche, Waldboden |

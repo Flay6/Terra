@@ -30,7 +30,7 @@ public final class PlayerMovement {
     }
 
     public PlayerState step(PlayerState state, PlayerInput input) {
-        if (state.isDowned()) {
+        if (state.isOut()) {
             return state;
         }
         PlayerState next = start(advance(regenerate(state)), input);
@@ -42,7 +42,7 @@ public final class PlayerMovement {
         return switch (state.action()) {
             case ATTACK -> weapons.get(state.weapon()).attack();
             case SPECIAL -> weapons.get(state.weapon()).special();
-            case NONE, DODGE, DOWNED -> null;
+            case NONE, DODGE, DOWNED, DEAD -> null;
         };
     }
 

@@ -13,6 +13,7 @@ import terra.client.net.GameClient.RemotePlayer;
 import terra.client.net.Prediction;
 import terra.client.net.Shots;
 import terra.shared.core.Angles;
+import terra.shared.core.GameConstants;
 import terra.shared.data.AttackConfig;
 import terra.shared.data.EnemyConfig;
 import terra.shared.data.GameData;
@@ -22,6 +23,7 @@ import terra.shared.entity.EnemyState;
 import terra.shared.entity.PlayerAction;
 import terra.shared.entity.PlayerState;
 import terra.shared.net.Message;
+import terra.shared.world.TileType;
 
 /**
  * Übersetzt den Spielstand in Bilder: Haltung der Figuren, Waffen, Hiebe, Ankündigungen und die Wirkung
@@ -63,6 +65,7 @@ public final class BattleView {
     private static final Color SLASH_LIGHT = new Color(1, 0.9f, 0.6f, 1);
     private static final Color ENEMY_SLASH = new Color(1, 0.45f, 0.35f, 1);
     private static final Color DUST = new Color(0.85f, 0.78f, 0.6f, 1);
+    private static final Color MAGIC = new Color(0.45f, 0.95f, 1, 1);
     private static final Color BLOOD = new Color(0.9f, 0.2f, 0.2f, 1);
 
     private final GameData data;
@@ -115,6 +118,23 @@ public final class BattleView {
             add(shot);
         }
         numbers.removeIf(number -> time - number.born() > NUMBER_SECONDS);
+    }
+
+    /** Vergisst alles vom bisherigen Ort. */
+    public void clear() {
+        numbers.clear();
+        enemyFlash.clear();
+        playerFlash.clear();
+        bursts.clear();
+        shake = 0;
+        hurtUntil = 0;
+    }
+
+    /** Funken, wo sich gerade ein Tor, eine Truhe oder eine Rune verändert hat. */
+    public void showChange(Message.TileChanged changed) {
+        boolean gate = changed.type() == TileType.PATH;
+        bursts.emit((changed.x() + 0.5f) * GameConstants.TILE_SIZE, (changed.y() + 0.9f) * GameConstants.TILE_SIZE,
+                gate ? DUST : MAGIC, 16, 70, 0.6f);
     }
 
     public List<Figure> figures() {
@@ -229,6 +249,9 @@ public final class BattleView {
     }
 
     private void add(GameClient client, Message.PlayerJoined info, PlayerState state, int x, int y, float alpha) {
+        if (state.isDead()) {
+            return;
+        }
         SpriteSheet sheet = SpriteSheet.values()[SpriteSheet.PLAYER_1.ordinal() + info.slot()];
         float turn = 0;
         if (state.isDowned()) {

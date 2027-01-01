@@ -1,0 +1,263 @@
+package terra.server.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import terra.shared.data.GameData;
+import terra.shared.dungeon.DungeonGenerator;
+import terra.shared.entity.InputButtons;
+import terra.shared.entity.PlayerInput;
+import terra.shared.entity.PlayerState;
+import terra.shared.net.Connection;
+import terra.shared.net.Connection.Delivery;
+import terra.shared.net.DisconnectReason;
+import terra.shared.net.DungeonResult;
+import terra.shared.net.MemoryConnection;
+import terra.shared.net.Message;
+import terra.shared.net.MessageCodec;
+import terra.shared.net.ProtocolException;
+
+/** Aufbruch, Bereit-Abfrage und Rückweg, gesteuert wie von echten Clients. */
+class DungeonFlowTest {
+    private static final GameData DATA = GameData.load();
+    private static final int SEED = 42;
+
+    private final GameServer server = new GameServer(SEED, DATA, 3);
+    private final List<Player> players = new ArrayList<>();
+
+    /** Ein Client, der nur das Nötigste versteht. */
+    private final class Player {
+        final Connection connection;
+        final List<Message.FromServer> received = new ArrayList<>();
+        int visit;
+        int level;
+        int sequence;
+        int buttons;
+        PlayerState state;
+
+        Player() {
+            MemoryConnection.Pair pair = MemoryConnection.createPair();
+            server.accept(pair.server());
+            connection = pair.client();
+            send(new Message.Hello(MessageCodec.PROTOCOL_VERSION, DATA.checksum(), "Anna"));
+            players.add(this);
+        }
+
+        void send(Message.FromClient message) {
+            connection.send(MessageCodec.encode(message), Delivery.RELIABLE);
+        }
+
+        void read() {
+            try {
+                byte[] bytes;
+                while ((bytes = connection.poll()) != null) {
+                    Message.FromServer message = MessageCodec.decodeFromServer(bytes);
+                    received.add(message);
+                    if (message instanceof Message.EnterArea area) {
+                        visit = area.visit();
+                        level = area.level();
+                        state = area.state();
+                        sequence = 0;
+                    }
+                }
+            } catch (ProtocolException e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        <T> T last(Class<T> type) {
+            return received.stream().filter(type::isInstance).map(type::cast).reduce((first, second) -> second)
+                    .orElse(null);
+        }
+    }
+
+    @Test
+    void singlePlayerStartsAtOnceAndCanReturn() {
+        Player player = joinAtPortal();
+        player.send(new Message.StartDungeon(2));
+        run(3);
+        assertEquals(2, player.level);
+        assertEquals(2, player.visit);
+        Message.EnterArea area = player.last(Message.EnterArea.class);
+        assertEquals(DungeonGenerator.generate(SEED, 2, 2, DATA.dungeon()).map().checksum(), area.mapChecksum());
+        assertEquals(new Message.Progress(3, 2), player.last(Message.Progress.class));
+
+        leaveThroughStartPortal(player);
+        assertEquals(0, player.level);
+        assertEquals(DungeonResult.ABANDONED, player.last(Message.DungeonEnded.class).result());
+        assertEquals(new Message.Progress(3, 0), player.last(Message.Progress.class));
+    }
+
+    @Test
+    void groupStartsOnlyWhenEveryoneIsReady() {
+        Player first = joinAtPortal();
+        Player second = join();
+        first.send(new Message.StartDungeon(1));
+        run(5);
+        assertEquals(0, first.level);
+        Message.ReadyCheck check = second.last(Message.ReadyCheck.class);
+        assertTrue(check.isRunning() && check.isReady(0) && !check.isReady(1));
+        second.send(new Message.Answer(true));
+        run(3);
+        assertEquals(1, first.level);
+        assertEquals(1, second.level);
+        assertFalse(second.last(Message.ReadyCheck.class).isRunning());
+
+        // Auch zurück geht es nur gemeinsam.
+        leaveThroughStartPortal(first);
+        assertEquals(1, first.level);
+        second.send(new Message.Answer(true));
+        run(3);
+        assertEquals(0, first.level);
+        assertEquals(0, second.level);
+    }
+
+    @Test
+    void refusalAndTimeoutCancelTheStart() {
+        Player first = joinAtPortal();
+        Player second = join();
+        first.send(new Message.StartDungeon(1));
+        run(2);
+        second.send(new Message.Answer(false));
+        run(2);
+        assertFalse(first.last(Message.ReadyCheck.class).isRunning());
+        // Sofort noch einmal fragen geht nicht.
+        first.send(new Message.StartDungeon(1));
+        run(2);
+        assertFalse(first.last(Message.ReadyCheck.class).isRunning());
+        run(60);
+        first.send(new Message.StartDungeon(1));
+        run(2);
+        assertTrue(first.last(Message.ReadyCheck.class).isRunning());
+        run((int) (DATA.dungeon().readySeconds() * 60) + 2);
+        assertFalse(first.last(Message.ReadyCheck.class).isRunning());
+        assertEquals(0, first.level);
+    }
+
+    @Test
+    void invalidRequestsAreIgnored() {
+        Player far = join();
+        far.send(new Message.StartDungeon(1));
+        run(3);
+        assertEquals(0, far.level);
+
+        Player near = joinAtPortal();
+        near.send(new Message.StartDungeon(4));
+        near.send(new Message.Answer(true));
+        run(3);
+        assertEquals(0, near.level);
+        assertFalse(near.last(Message.ReadyCheck.class).isRunning());
+        assertTrue(near.connection.isOpen());
+    }
+
+    @Test
+    void requestBeforeHelloDisconnects() throws ProtocolException {
+        MemoryConnection.Pair pair = MemoryConnection.createPair();
+        server.accept(pair.server());
+        pair.client().send(MessageCodec.encode(new Message.StartDungeon(1)), Delivery.RELIABLE);
+        server.tick();
+        assertFalse(pair.client().isOpen());
+        assertEquals(new Message.Disconnect(DisconnectReason.INVALID_MESSAGE),
+                MessageCodec.decodeFromServer(pair.client().poll()));
+    }
+
+    /** Wer dazukommt, wartet in der Basis und sieht die Gruppe im Dungeon nicht. */
+    @Test
+    void latePlayerWaitsInBase() {
+        Player first = joinAtPortal();
+        first.send(new Message.StartDungeon(1));
+        run(3);
+        assertEquals(1, first.level);
+        Player late = joinAtPortal();
+        run(4);
+        assertEquals(0, late.level);
+        assertEquals(new Message.Progress(3, 1), late.last(Message.Progress.class));
+        late.send(new Message.StartDungeon(1));
+        run(4);
+        assertEquals(0, late.level);
+        assertFalse(late.last(Message.ReadyCheck.class).isRunning());
+        for (Player player : players) {
+            assertEquals(1, player.last(Message.Snapshot.class).players().changed().size());
+        }
+        leaveThroughStartPortal(first);
+        run(4);
+        assertEquals(2, late.last(Message.Snapshot.class).players().changed().size());
+    }
+
+    @Test
+    void dungeonClosesWhenEveryoneLeaves() {
+        Player first = joinAtPortal();
+        first.send(new Message.StartDungeon(1));
+        run(3);
+        Player late = join();
+        first.connection.close();
+        players.remove(first);
+        run(3);
+        assertEquals(new Message.Progress(3, 0), late.last(Message.Progress.class));
+        assertNull(late.last(Message.DungeonEnded.class));
+    }
+
+    /** Verspätete Eingaben vom alten Ort dürfen die Figur am neuen nicht bewegen. */
+    @Test
+    void inputsOfOldAreaAreIgnored() {
+        Player player = joinAtPortal();
+        player.send(new Message.StartDungeon(1));
+        run(3);
+        PlayerState before = player.state;
+        for (int i = 0; i < 20; i++) {
+            player.send(new Message.Inputs(1, 0, List.of(new Message.Input(1000 + i,
+                    PlayerInput.keys(InputButtons.RIGHT)))));
+        }
+        run(20);
+        assertEquals(before.x(), player.last(Message.Snapshot.class).players().changed().get(1).x());
+    }
+
+    private void leaveThroughStartPortal(Player player) {
+        player.buttons = InputButtons.UP;
+        run(60);
+        player.buttons = InputButtons.INTERACT;
+        run(5);
+        player.buttons = 0;
+        run(3);
+    }
+
+    private Player join() {
+        Player player = new Player();
+        run(1);
+        assertNotNull(player.state);
+        assertInstanceOf(Message.Welcome.class, player.received.getFirst());
+        return player;
+    }
+
+    /** Das Portal steht vier Tiles über dem Startpunkt. */
+    private Player joinAtPortal() {
+        Player player = join();
+        player.buttons = InputButtons.UP;
+        run(60);
+        player.buttons = 0;
+        run(3);
+        return player;
+    }
+
+    private void run(int ticks) {
+        for (int i = 0; i < ticks; i++) {
+            for (Player player : players) {
+                if (player.visit > 0) {
+                    player.send(new Message.Inputs(player.visit, 0, List.of(
+                            new Message.Input(++player.sequence, PlayerInput.keys(player.buttons)))));
+                }
+            }
+            server.tick();
+            players.forEach(Player::read);
+        }
+    }
+}

@@ -10,8 +10,8 @@ Stand: 01.01.2027 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 | 1 | Projektgerüst, Bewegung, Kamera, Kollision (lokaler Server) | erledigt, OK von Basti am 30.12.2026 |
 | 2 | Netzwerk-Grundlage: hosten, per IP beitreten | erledigt am 30.12.2026, in `main` zusammengeführt |
 | 3 | Grafik-Demo Waldszene | erledigt, OK von Basti am 01.01.2027 |
-| 4 | Kampf mit 2 Gegnertypen | fertig am 01.01.2027, wartet auf OK von Basti |
-| 5 | Dungeon-Generator | offen |
+| 4 | Kampf mit 2 Gegnertypen | erledigt, OK von Basti am 01.01.2027 |
+| 5 | Dungeon-Generator | fertig am 01.01.2027, wartet auf OK von Basti |
 | 6 | Unendliche Weltkarte | offen |
 | 7 | Speichersystem und Heimatbasis | offen |
 | 8 | Beute, Inventar, Level-Ups, Fähigkeitenbaum | offen |
@@ -23,7 +23,7 @@ Stand: 01.01.2027 · Arbeitstitel „Terra" · 2D-Pixel-Action-RPG, Singleplayer
 
 Quelle für den Code ist seit dem 30.12.2026 das Repository https://github.com/Flay6/Terra (öffentlich). ZIPs gibt es weiterhin zum Testen unter Windows. Build-Ausgaben gehören nicht ins Repository, `referenz.png` auch nicht, solange die Rechte am Bild ungeklärt sind.
 
-## Stand des Codes (Meilenstein 4)
+## Stand des Codes (Meilenstein 5)
 
 **Starten** (Windows, Java 21 oder neuer, im Projektordner; der erste Start lädt Gradle und Bibliotheken):
 
@@ -31,14 +31,14 @@ Quelle für den Code ist seit dem 30.12.2026 das Repository https://github.com/F
 |---|---|
 | `.\gradlew.bat run` | Startmenü: Einzelspieler, Koop hosten, Beitreten |
 | `.\gradlew.bat runCoop` | lokaler Server und 2 Clients in Fenstern nebeneinander (Port 47810, Ausgaben in `client/build/coop`) |
-| `.\gradlew.bat runServer --args="--port=47800 --seed=42"` | nur der Server ohne Grafik, Ende mit `stop` oder Strg+C |
+| `.\gradlew.bat runServer --args="--port=47800 --seed=42 --level=1"` | nur der Server ohne Grafik, Ende mit `stop` oder Strg+C |
 | `.\gradlew.bat build` | bauen und alle Tests ausführen |
-| `.\gradlew.bat benchmark` | 13 Szenen abspielen, in 5 davon kämpft die Figur selbstständig, FPS messen, Bilder in `client/build/benchmark` speichern (rund 30 s) |
+| `.\gradlew.bat benchmark` | 19 Szenen abspielen, in 5 davon kämpft die Figur selbstständig, 6 zeigen die Raumtypen im Dungeon, FPS messen, Bilder in `client/build/benchmark` speichern (rund 2 Minuten) |
 | `.\gradlew.bat generateArt` | alle PNGs in `assets/sprites` neu zeichnen, überschreibt eigene Bilder |
 
-Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--seed=Zahl`, `--name=Name`, `--window=640x360+20+60`, `--quality=low|medium|high`, `--benchmark=Ordner`. Ohne die ersten drei erscheint das Menü.
+Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]`, `--seed=Zahl`, `--level=Zahl` (Dungeons bis zu diesem Level freischalten), `--name=Name`, `--window=640x360+20+60`, `--quality=low|medium|high`, `--benchmark=Ordner`. Ohne die ersten drei erscheint das Menü.
 
-**Tasten:** WASD bewegen, Maus zielen, Linksklick Angriff (gedrückt halten wiederholt), Rechtsklick Spezialangriff, Leertaste Ausweichrolle, E halten Mitspieler aufhelfen, Q Waffe wechseln, F1 Hilfe, F3 Infos (FPS, Sprites, Uhrzeit, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F5 Grafikmenü (Stufe, Uhrzeit, Ort, jeder Effekt einzeln), F11 Vollbild, Esc zurück zum Menü.
+**Tasten:** WASD bewegen, Maus zielen, Linksklick Angriff (gedrückt halten wiederholt), Rechtsklick Spezialangriff, Leertaste Ausweichrolle, E benutzen (Portal, Truhe, Rune) oder halten, um einem Mitspieler aufzuhelfen, Pfeil links/rechts am Portal Level wählen, R und N auf die Bereit-Abfrage antworten, Q Waffe wechseln, F1 Hilfe, F3 Infos (FPS, Sprites, Uhrzeit, Verbindung, Ping, Korrekturen), F4 schlechte Leitung simulieren (aus, 80 ms/1 %, 150 ms/2 %), F5 Grafikmenü (Stufe, Uhrzeit, Ort, jeder Effekt einzeln), F11 Vollbild, Esc zurück zum Menü.
 
 **Was es gibt**
 - `shared`: fester Zeitschritt, SplitMix64, Testkarte aus Seed mit Hainen, Lichtungen und Fackeln (`TestMapGenerator`), Kollision, `PlayerMovement`, Uhrzeit aus dem Server-Tick (`WorldConfig`, `data/world.json`), Nachrichten und Codec. Transport: `MemoryConnection` (Singleplayer), `NetworkClient`, `NetworkHost` und `NetworkConnection` (Netty), `SimulatedConnection` (Ping, Schwankung, Verlust).
@@ -47,18 +47,25 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 - Kampf in `client`: `Shots` (Geschosse), `BattleView` (Spielstand in Bilder übersetzen), `Hud`, `PlayerControls` und `ActionBuffer` (Eingabe), `DemoPlayer` (spielt selbst, für Messung und Tests).
 - `server`: `GameServer` (Simulation, Anmeldung, Prüfung der Client-Daten, Unterschiede je Client), `LocalServer` (Thread mit 60 Ticks/s, wahlweise mit offenem Port), `ServerLauncher` (eigener Prozess).
 - `client`: `GameClient`, `Prediction`, `Interpolation`, `SnapshotClock`, `GameSession`, Startmenü, Grafikmenü, `Benchmark` und die Grafik aus Meilenstein 3 (siehe „Rendering").
+- Dungeons in `shared/dungeon`: `DungeonGenerator` und `DungeonLayout` (Räume und Gänge aus dem Seed), `DungeonCheck` (spielt jeden Dungeon probehalber durch), `RunePuzzle`, `TrapCycle`, `Usable`. Werte in `data/dungeons.json`.
+- Dungeons in `server`: `Area` (ein Ort mit Karte, Kampf und Spielern), `DungeonRun` (Ablauf im Dungeon), `ReadyVote` (Bereit-Abfrage), `EnemyGroup` (Gegner eines Raums).
+- Dungeons in `client`: `DungeonHud`, dazu Tore, Stacheln, Truhen, Runen und Portale in `Scenery` und `WorldRenderer`.
 - `client/src/art`: zeichnet alle Sprites per Code. Gehört nicht zum ausgelieferten Spiel.
 
 **Was bewusst noch fehlt**
 
 | Punkt | Geplant für |
 |---|---|
-| Nahtloser Boden für sehr große Karten (bisher ein Bild je Karte) | Meilenstein 5, falls Dungeons größer werden als etwa 250x250 Tiles |
+| Nahtloser Boden für sehr große Karten (bisher ein Bild je Karte) | nur nötig, falls Karten größer werden als etwa 250x250 Tiles. Dungeons sind höchstens 216x105 |
 | Identität mit Schlüsselpaar | Meilenstein 7, zusammen mit den gespeicherten Charakteren |
-| Lichtstimmung automatisch nach Ort | Meilenstein 5 und 9; die 6 Stimmungen gibt es schon, wählbar über F5 |
+| Weitere Biome für Dungeons (bisher nur Wald mit eigenem Licht) | Meilenstein 9; die 6 Lichtstimmungen gibt es schon, wählbar über F5 |
 | Wiederverbinden, Passwort, Kicken, einstellbares Spielerlimit | Meilenstein 10 |
 | Grafikeinstellungen speichern, LAN-Suche, gespeicherter Name, Lobby, Pause im Singleplayer | Meilenstein 11 |
-| Zuschauen nach 30 s am Boden, Gegnerlevel über 1 | Meilenstein 5 mit den Dungeons. Bis dahin geht es am Startpunkt weiter |
+| Auswahl des Dungeons auf der Weltkarte (bisher Level am Portal) | Meilenstein 6 |
+| Fortschritt speichern, Verlust von Rohstoffen bei Niederlage | Meilenstein 7 |
+| Inhalt der Truhen (bisher volles Leben, Ausdauer und Mana) | Meilenstein 8 |
+| Echte Bosse (bisher zähere Gegner auf jedem 10. Level) | Meilenstein 9 |
+| Minimap | Meilenstein 11 |
 | Fähigkeiten auf 1 bis 4, XP, Waffen als Gegenstände (bisher Wechsel mit Q) | Meilenstein 8 |
 | Tränke (bisher heilt die Figur nach 5 s ohne Treffer von selbst) | Meilenstein 7 mit dem Alchemisten |
 | Geräusche bei Treffern | Meilenstein 11 |
@@ -80,7 +87,24 @@ Optionen für `run --args="..."`: `--single`, `--host[=Port]`, `--join=IP[:Port]
 - Die Rolle schützt 14 von 18 Ticks. Spieler verletzen sich nicht gegenseitig.
 - Bei 0 Leben kampfunfähig: Mitspieler können 30 s lang aufhelfen (2 s E halten). Liegt die ganze Gruppe, geht es nach 3 s am Startpunkt weiter.
 
-**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle Tests; darin spielen 4 Clients 4 Minuten lang selbstständig zusammen, mit perfekter Leitung und mit 150 ms Ping und 2 % Verlust. Dazu Einzelspieler im Fenster und ein eigener Server mit 2 Fenstern über UDP, beides gesteuert vom `DemoPlayer`. Gemessen ohne Bildsynchronisation: Kampfszenen auf Hoch rund 1000 bis 1250 FPS, Niedrig 1500 bis 1600; mit 2 Clients zugleich über 700 je Client. **Nicht getestet:** Maus und Tastatur am echten Fenster (die Umrechnung und der Eingabepuffer nur per Test), wie sich der Kampf für Menschen anfühlt und ob er zu leicht oder zu schwer ist, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
+**Dungeons im Überblick**
+
+- Das Portal steht 4 Tiles über dem Startpunkt der Landschaft, die vorläufig die Basis ersetzt. Wer allein spielt, bricht sofort auf. Im Koop fragt das Spiel alle in der Basis, nach 30 s oder bei einem Nein verfällt die Abfrage.
+- 7 Räume auf Level 1, alle 3 Level einer mehr, höchstens 18. Alle fünf Raumtypen kommen in jedem Dungeon vor.
+
+| Raum | Aufgabe |
+|---|---|
+| Kampf | Alle Gegner besiegen, dann öffnen sich die Dornentore dahinter |
+| Falle | Zwei Gruppen Stacheln stoßen abwechselnd zu, Warnung 0,7 s vorher |
+| Rätsel | Alle Runen zum Leuchten bringen. Jede schaltet auch ihre Nachbarn um. Allein lösbar |
+| Schatz | Jeder Spieler öffnet seine eigene Truhe |
+| Ziel, alle 10 Level Boss | Zähere Gegner, danach öffnet sich das Portal nach Hause |
+
+- Zurück geht es nur gemeinsam, auch beim Abbruch durch das Portal am Start. Wer das höchste Level schafft, schaltet das nächste frei, für alle auf dem Server.
+- Nach 30 s am Boden ist man im Dungeon ausgeschieden und schaut einem Mitspieler zu. Liegt die ganze Gruppe 3 s, endet der Dungeon als Niederlage.
+- Wer während eines Dungeons beitritt, wartet in der Basis.
+
+**Geprüft am 01.01.2027 unter Windows 11** (Java 26, GeForce RTX 4070): Build und alle 181 Tests. Sie erzeugen 840 Dungeons von Level 1 bis 1.000.000 und prüfen Erreichbarkeit, Tore, Rätsel und Raumtypen. Ein einzelner Client und 4 Clients (perfekte Leitung sowie 150 ms Ping und 2 % Verlust) spielen selbstständig vom Portal bis zurück in die Basis. Dazu Einzelspieler im Fenster, ein eigener Server mit 2 Fenstern über UDP (beides vom `DemoPlayer` gespielt) und der Ablauf Portal, Bereit-Abfrage, Zuschauen, Rückkehr beim Hosten mit simulierten Tasten. Gemessen ohne Bildsynchronisation: im Dungeon auf Hoch rund 700 bis 1300 FPS, mit 2 Clients zugleich 550 bis 1000 je Client. Beim Betreten gibt es einmalig 0,2 bis 0,35 s Pause, weil die neue Landschaft entsteht. **Nicht getestet:** Maus und Tastatur am echten Fenster (die Umrechnung und der Eingabepuffer nur per Test), wie sich Kampf, Fallen und Rätsel für Menschen anfühlen und ob sie zu leicht oder zu schwer sind, schwächere oder integrierte Grafikkarten, Vollbild, zwei verschiedene PCs, echtes Internet.
 
 ## Technik und Versionen
 
@@ -193,7 +217,7 @@ Zielbild. Umgesetzt sind bisher Schritt 1 (Protokollversion, Prüfsumme der Spie
 - **Eigene Angriffe:** Animation sofort, Schaden erst nach Bestätigung. Der Server prüft Treffer gegen die Gegnerpositionen, die der Spieler gesehen hat, höchstens 400 ms zurück. Bei 150 ms Ping sind es gemessen 20 bis 24 Ticks; mit der früher geplanten Grenze von 250 ms gingen dort rund die Hälfte der Treffer verloren.
 - **Geschosse:** Der Server sendet nur Start, Richtung und Tick, den Flug rechnet jeder Client selbst. Eigene fliegen sofort los, fremde holen ihren Rückstand in 12 Ticks auf.
 - **Gegnerangriffe:** immer mit Ankündigung, mindestens 0,5 s. Der Client zeigt sie in der Zeit, in der die eigene Eingabe beim Server wirkt, damit Ausweichen auch bei 150 ms Ping klappt.
-- **Dungeon und Karte:** Server sendet Seed und Prüfsumme. Stimmt die Prüfsumme nicht, sendet er das Layout vollständig.
+- **Dungeon und Karte:** Server sendet Seed und Prüfsumme. Stimmt die Prüfsumme nicht, trennt der Client mit der Meldung, dass die Versionen nicht zusammenpassen. Änderungen wie offene Tore kommen einzeln als `TileChanged`.
 
 ### Schutz und Verbindungsabbruch
 
@@ -287,7 +311,12 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 21. Treffer stoßen nur Gegner zurück, Spieler nicht. Ein Rückstoß vom Server käme bei hohem Ping als Ruck an.
 22. Gegner zielen nach Entfernung, abzüglich des erhaltenen Schadens. Ab 460 Pixeln vom Lager kehren sie um und heilen.
 23. Ein normaler Treffer bricht das Ausholen nicht ab, ein Spezialangriff schon.
-24. Auf der Weltkarte entspricht das Level der Entfernung von der Basis. Jeder Weg führt damit alle 10 Level über einen Boss.
+24. Der Server rechnet Basis und Dungeon gleichzeitig als zwei `Area`. Jeder Ortswechsel bekommt eine Nummer (`visit`), die in Eingaben und Updates steht. So fallen verspätete UDP-Pakete vom alten Ort auf.
+25. Der Takt der Stacheln folgt aus dem Server-Tick (`TrapCycle`) und wird nicht übertragen. Der Client zeigt ihn in der Zeit, in der die eigene Eingabe beim Server wirkt.
+26. Dungeons sind ein Baum aus Räumen, Tore liegen nur vor den Räumen dahinter. Darum kann sich niemand einschließen.
+27. Protokollversion 5: Ortswechsel, Bereit-Abfrage, Fortschritt, Tile-Änderungen, Auswertung und eine neue Karte mit Portal.
+28. Bis zur Weltkarte ist die Knoten-ID eines Dungeons sein Level. Gleicher Welt-Seed und gleiches Level ergeben denselben Dungeon.
+29. Auf der Weltkarte entspricht das Level der Entfernung von der Basis. Jeder Weg führt damit alle 10 Level über einen Boss.
 
 ## Offene Punkte
 
@@ -295,7 +324,7 @@ Spielstände liegen außerhalb des Projekts im Benutzerordner:
 |---|---|---|
 | Projektordner auf dem PC | – | Code liegt im Repository, zum Testen gibt es eine ZIP |
 | Schrift: bisher die Standardschrift aus libGDX | Meilenstein 11 | eigene Pixelschrift |
-| Stimmen Schwierigkeit und Tempo des Kampfes? | OK zu Meilenstein 4 | Basti entscheidet beim Spielen. Alle Werte stehen in `shared/src/main/resources/data` |
+| Stimmen Schwierigkeit und Länge der Dungeons? | OK zu Meilenstein 5 | Basti entscheidet beim Spielen. Alle Werte stehen in `shared/src/main/resources/data` |
 | Stilvorlage `referenz.png` | – | Das Bild liegt in den Projektdateien unter `terra/referenz.png`, nicht im Repository; nur als Stilvorlage, nicht als Asset verwenden |
 
 ## Bekannte Fehler
@@ -304,4 +333,4 @@ Keine bekannt. Mit Java 26 meldet LWJGL beim Start `Unsupported JNI version dete
 
 ## Nächster Schritt
 
-Nach Bastis OK Meilenstein 5 in einem neuen Chat: Dungeon-Generator.
+Nach Bastis OK Meilenstein 6 in einem neuen Chat: unendliche Weltkarte mit Freischaltung. Sie ersetzt die Levelwahl am Portal (`DungeonHud`, `Message.StartDungeon`), der Dungeon bekommt dann die echte Knoten-ID (`Area.dungeon`, `GameClient.enter`).

@@ -17,6 +17,8 @@ import terra.client.net.GameClient;
 import terra.client.render.PixelViewport;
 import terra.client.render.Quality;
 import terra.shared.data.GameData;
+import terra.shared.dungeon.Room;
+import terra.shared.dungeon.RoomType;
 import terra.shared.entity.EnemyAction;
 import terra.shared.entity.InputButtons;
 import terra.shared.entity.PlayerInput;
@@ -30,10 +32,24 @@ final class Benchmark {
     /**
      * @param place {@code null} für die Tageszeit
      * @param fight Gegner suchen und kämpfen statt hin und her zu laufen
+     * @param room  im Dungeon warten, bis die Figur in einem solchen Raum ist, {@code null} außerhalb
      */
-    record Step(String name, Quality quality, double hour, String place, boolean fight) {
+    record Step(String name, Quality quality, double hour, String place, boolean fight, RoomType room) {
         private Step(String name, Quality quality, double hour, String place) {
-            this(name, quality, hour, place, false);
+            this(name, quality, hour, place, false, null);
+        }
+
+        private Step(String name, Quality quality, double hour, String place, boolean fight) {
+            this(name, quality, hour, place, fight, null);
+        }
+
+        private Step(String name, RoomType room) {
+            this(name, Quality.HIGH, 12, null, false, room);
+        }
+
+        /** Spielt die Figur hier selbstständig, statt nur hin und her zu laufen? */
+        boolean isPlayed() {
+            return fight || room != null;
         }
     }
 
@@ -53,13 +69,24 @@ final class Benchmark {
             new Step("kampf-mittag", Quality.HIGH, 13, null, true),
             new Step("kampf-nacht", Quality.HIGH, 23, null, true),
             new Step("kampf-niedrig", Quality.LOW, 17, null, true),
-            new Step("kampf-hoehle", Quality.HIGH, 12, "cave", true));
+            new Step("kampf-hoehle", Quality.HIGH, 12, "cave", true),
+            // Reihenfolge der Räume im Dungeon von Level 1 zum festen Seed der Gradle-Aufgabe.
+            new Step("dungeon-start", RoomType.START),
+            new Step("dungeon-kampf", RoomType.COMBAT),
+            new Step("dungeon-falle", RoomType.TRAP),
+            new Step("dungeon-raetsel", RoomType.PUZZLE),
+            new Step("dungeon-schatz", RoomType.TREASURE),
+            new Step("dungeon-ziel", RoomType.GOAL));
     /** Länger wird vor einer Kampfszene nicht nach Gegnern gesucht. */
     private static final float MAX_SEARCH_SECONDS = 20;
+    private static final float MAX_ROOM_SEARCH_SECONDS = 90;
+    /** So lange ist die Figur schon im Raum, bevor das Bild entsteht. */
+    private static final float ROOM_SECONDS = 0.3f;
 
     private final Path folder;
     private final GameClient client;
     private final DemoPlayer fighter;
+    private final DemoPlayer explorer;
     private final List<String> report = new ArrayList<>();
     private final List<Float> frames = new ArrayList<>();
     private int index;
@@ -72,6 +99,7 @@ final class Benchmark {
         this.folder = folder;
         this.client = client;
         this.fighter = new DemoPlayer(client, data, 3);
+        this.explorer = new DemoPlayer(client, data, 3, 1);
         report.add(String.format(Locale.ROOT, "%-18s %8s %12s %12s %8s", "Szene", "FPS", "Mittel ms", "99% ms", "Sprites"));
     }
 
@@ -81,10 +109,19 @@ final class Benchmark {
 
     /** Eingabe der Figur für den nächsten Tick. */
     PlayerInput nextInput() {
+        if (step().room() != null) {
+            return explorer.next();
+        }
         if (step().fight()) {
             return fighter.next();
         }
         return PlayerInput.keys((int) (totalTime / TURN_SECONDS) % 2 == 0 ? InputButtons.RIGHT : InputButtons.LEFT);
+    }
+
+    private boolean isInWantedRoom() {
+        PlayerState self = client.prediction().state();
+        Room room = client.dungeon() == null ? null : client.dungeon().roomAt(self.x(), self.y());
+        return room != null && room.type() == step().room();
     }
 
     /** Mindestens ein Gegner greift in der Nähe an. */
@@ -102,6 +139,9 @@ final class Benchmark {
     boolean frameDone(float delta, int sprites) {
         stepTime += delta;
         totalTime += delta;
+        if (step().room() != null) {
+            return roomFrameDone(delta, sprites);
+        }
         if (step().fight() && !searchDone) {
             searchTime += delta;
             searchDone = isFighting() || searchTime > MAX_SEARCH_SECONDS;
@@ -116,6 +156,25 @@ final class Benchmark {
         if (stepTime < end || step().fight() && !isFighting() && stepTime < 4 * end) {
             return false;
         }
+        return finish(sprites);
+    }
+
+    /** Im Dungeon zählt jedes Bild im gesuchten Raum, ein fester Ablauf wie draußen ginge am Spiel vorbei. */
+    private boolean roomFrameDone(float delta, int sprites) {
+        searchTime += delta;
+        boolean givenUp = searchTime > MAX_ROOM_SEARCH_SECONDS;
+        if (isInWantedRoom() || givenUp) {
+            frames.add(delta * 1000);
+        } else {
+            stepTime = 0;
+        }
+        if (stepTime < ROOM_SECONDS && !givenUp) {
+            return false;
+        }
+        return finish(sprites);
+    }
+
+    private boolean finish(int sprites) {
         try {
             finishStep(sprites);
         } catch (IOException e) {

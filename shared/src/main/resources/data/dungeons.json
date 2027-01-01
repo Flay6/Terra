@@ -1,0 +1,17 @@
+{
+  "biome": "forest",
+  "baseRooms": 7,
+  "levelsPerRoom": 3,
+  "maxRooms": 18,
+  "roomEnemies": 3,
+  "levelsPerEnemy": 12,
+  "maxRoomEnemies": 7,
+  "goalExtraEnemies": 2,
+  "goalHealth": 1.4,
+  "bossHealth": 2.5,
+  "trapDamage": 12,
+  "trapCycleTicks": 150,
+  "trapWarnTicks": 40,
+  "trapActiveTicks": 50,
+  "readySeconds": 30
+}

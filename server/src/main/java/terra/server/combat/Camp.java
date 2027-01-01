@@ -9,7 +9,7 @@ import terra.shared.core.SplitMix64;
 import terra.shared.world.TileMap;
 
 /** Lager, an dem eine Gruppe von Gegnern steht und nach einer Pause neu erscheint. */
-final class Camp {
+final class Camp extends EnemyGroup {
     /** Abstand zum Startpunkt in Tiles, größer als jede Sichtweite. Dort ist man sicher. */
     static final int MIN_START_DISTANCE = 17;
     private static final int MIN_DISTANCE = 11;
@@ -18,7 +18,6 @@ final class Camp {
 
     private final int tileX;
     private final int tileY;
-    private final List<Enemy> enemies = new ArrayList<>();
     /** Ab diesem Tick dürfen neue Gegner erscheinen. */
     private int nextSpawnTick;
 
@@ -51,16 +50,13 @@ final class Camp {
         return center(tileY);
     }
 
-    List<Enemy> enemies() {
-        return enemies;
-    }
-
     boolean isReady(int tick) {
-        return enemies.isEmpty() && tick >= nextSpawnTick;
+        return isDefeated() && tick >= nextSpawnTick;
     }
 
+    @Override
     void remove(Enemy enemy, int tick, int pauseTicks) {
-        enemies.remove(enemy);
+        super.remove(enemy, tick, pauseTicks);
         nextSpawnTick = tick + pauseTicks;
     }
 

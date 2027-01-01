@@ -3,6 +3,7 @@ package terra.server.net;
 import java.util.TreeMap;
 
 import terra.server.entity.ServerPlayer;
+import terra.shared.entity.PlayerState;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
 import terra.shared.net.Message;
@@ -21,6 +22,7 @@ public final class ClientSession {
     private final int connectedTick;
     private final TreeMap<Integer, WorldState> sentSnapshots = new TreeMap<>();
     private int confirmedSnapshot;
+    private int visit;
     private int messageBudget = MAX_MESSAGE_BUDGET;
     private ServerPlayer player;
 
@@ -45,6 +47,20 @@ public final class ClientSession {
         player = newPlayer;
     }
 
+    /** Nummer des laufenden Aufenthalts, siehe {@link Message.EnterArea}. */
+    public int visit() {
+        return visit;
+    }
+
+    /** Bringt den Spieler an einen anderen Ort. Alles vom bisherigen Ort ist damit hinfällig. */
+    public void enter(int level, int mapChecksum, PlayerState state) {
+        visit++;
+        confirmedSnapshot = 0;
+        sentSnapshots.clear();
+        player.enter(state);
+        send(new Message.EnterArea(visit, level, mapChecksum, state));
+    }
+
     public void refillMessageBudget() {
         messageBudget = Math.min(messageBudget + MESSAGES_PER_TICK, MAX_MESSAGE_BUDGET);
     }
@@ -66,7 +82,7 @@ public final class ClientSession {
     public void sendSnapshot(int tick, WorldState world) {
         sentSnapshots.headMap(tick - SNAPSHOT_HISTORY_TICKS).clear();
         WorldState base = sentSnapshots.get(confirmedSnapshot);
-        send(Message.Snapshot.between(base == null ? 0 : confirmedSnapshot, base == null ? WorldState.EMPTY : base,
+        send(Message.Snapshot.between(visit, base == null ? 0 : confirmedSnapshot, base == null ? WorldState.EMPTY : base,
                 tick, world, player.lastProcessedSequence()));
         sentSnapshots.put(tick, world);
     }

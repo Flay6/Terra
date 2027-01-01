@@ -20,7 +20,7 @@ class TestMapGeneratorTest {
     /** Schlägt fehl, wenn sich der Generator ändert. Dann muss auch die Protokollversion steigen. */
     @Test
     void mapForKnownSeedNeverChanges() {
-        assertEquals(1098717338, TestMapGenerator.generate(42).checksum());
+        assertEquals(-1523635916, TestMapGenerator.generate(42).checksum());
     }
 
     @Test

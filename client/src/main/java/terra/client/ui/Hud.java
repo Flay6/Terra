@@ -100,13 +100,17 @@ public final class Hud {
         List<RemotePlayer> others = client.others(0);
         List<String> lines = new ArrayList<>();
         int revival = 0;
-        if (self.isDowned()) {
-            if (others.stream().allMatch(other -> other.state().isDowned())) {
+        String dungeon = client.dungeon() == null ? "" : "_dungeon";
+        if (self.isOut()) {
+            if (others.stream().allMatch(other -> other.state().isOut())) {
                 lines.add(texts.get(others.isEmpty() ? "down.alone" : "down.group"));
-                lines.add(texts.get("down.return"));
+                lines.add(texts.get("down.return" + dungeon));
+            } else if (self.isDead()) {
+                RemotePlayer watched = client.watched(0);
+                lines.add(texts.get("down.spectator", watched == null ? "" : watched.info().name()));
             } else {
                 lines.add(texts.get("down.self"));
-                lines.add(texts.get("down.wait", secondsLeft(self)));
+                lines.add(texts.get("down.wait" + dungeon, secondsLeft(self)));
                 revival = self.revival();
             }
         } else {

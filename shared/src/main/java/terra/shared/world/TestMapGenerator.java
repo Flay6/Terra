@@ -14,6 +14,7 @@ public final class TestMapGenerator {
 
     private static final int BORDER = 2;
     private static final int SPAWN_CLEARING = 4;
+    public static final int PORTAL_DISTANCE = 4;
     private static final int TREE_SPACING = 3;
     /** Kantenlänge der Flächen, zwischen deren Baumdichten gemischt wird. Ergibt Haine und Lichtungen. */
     private static final int GROVE_SIZE = 12;
@@ -45,6 +46,8 @@ public final class TestMapGenerator {
         Arrays.fill(tiles, TileType.GRASS);
         carvePaths();
         placePonds();
+        // Vorläufiger Eingang zu den Dungeons, bis Heimatbasis und Weltkarte kommen.
+        tiles[index(spawnX, spawnY + PORTAL_DISTANCE)] = TileType.PORTAL;
         SplitMix64 random = SplitMix64.stream(seed, STREAM_OBJECTS);
         placeTorches();
         plantTrees(random);

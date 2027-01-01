@@ -6,12 +6,17 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import terra.shared.data.AttackConfig;
+import terra.shared.combat.HitTest;
 import terra.shared.data.GameData;
+import terra.shared.dungeon.Dungeon;
+import terra.shared.dungeon.DungeonGenerator;
+import terra.shared.dungeon.Usable;
 import terra.shared.entity.EnemyState;
 import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerMovement;
 import terra.shared.entity.PlayerState;
 import terra.shared.entity.ProjectileState;
+import terra.shared.entity.Spectating;
 import terra.shared.net.Connection;
 import terra.shared.net.DisconnectReason;
 import terra.shared.net.Message;
@@ -19,6 +24,7 @@ import terra.shared.net.MessageCodec;
 import terra.shared.net.ProtocolException;
 import terra.shared.net.WorldState;
 import terra.shared.world.TestMapGenerator;
+import terra.shared.world.Pathfinder.Tile;
 import terra.shared.world.TileMap;
 
 /** Spielsitzung aus Sicht des Clients, ohne Grafik und damit testbar. */
@@ -69,16 +75,23 @@ public final class GameClient {
     private int playerId;
     private long worldSeed;
     private TileMap map;
+    /** {@code null} in der Basis. */
+    private Dungeon dungeon;
+    private int visit;
+    private Message.Progress progress = new Message.Progress(1, 0);
+    private Message.ReadyCheck readyCheck = Message.ReadyCheck.NONE;
+    private Message.DungeonEnded lastResult;
+    private final List<Message.TileChanged> tileChanges = new ArrayList<>();
     private Prediction prediction;
     private final Map<Integer, Message.PlayerJoined> players = new TreeMap<>();
     private final Map<Integer, Interpolation<PlayerState>> others = new TreeMap<>();
     private final Map<Integer, Interpolation<EnemyState>> enemies = new TreeMap<>();
-    private final Shots shots;
+    private Shots shots;
     private final List<Message.Hit> hits = new ArrayList<>();
     private final TreeMap<Integer, WorldState> snapshots = new TreeMap<>();
     private final SnapshotClock clock = new SnapshotClock(SnapshotClock.DELAY_TICKS);
     /** Server-Tick, in dem eine eigene Eingabe verrechnet wird. */
-    private final SnapshotClock inputClock = new SnapshotClock(0);
+    private SnapshotClock inputClock = new SnapshotClock(0);
     private PlayerMovement movement;
     private long ticks;
     private int lastServerTick;
@@ -103,7 +116,7 @@ public final class GameClient {
             shots.tick(map, prediction.lastSequence(), inputTick(0), prediction.state(),
                     movement.isProtected(prediction.state()), enemies(0));
             if (ticks % INPUT_INTERVAL_TICKS == 0) {
-                send(new Message.Inputs(lastServerTick, prediction.unconfirmed()));
+                send(new Message.Inputs(visit, lastServerTick, prediction.unconfirmed()));
             }
         }
     }
@@ -123,6 +136,79 @@ public final class GameClient {
 
     public long worldSeed() {
         return worldSeed;
+    }
+
+    /** Zählt die Ortswechsel. Ändert sich der Wert, gehört {@link #map} zu einem anderen Ort. */
+    public int visit() {
+        return visit;
+    }
+
+    /** Aktueller Dungeon oder {@code null} in der Basis. */
+    public Dungeon dungeon() {
+        return dungeon;
+    }
+
+    public Message.Progress progress() {
+        return progress;
+    }
+
+    /** Laufende Bereit-Abfrage oder {@link Message.ReadyCheck#NONE}. */
+    public Message.ReadyCheck readyCheck() {
+        return readyCheck;
+    }
+
+    /** Darf und muss dieser Spieler gerade noch antworten? */
+    public boolean isAsked() {
+        return readyCheck.isRunning() && self() != null && !readyCheck.isReady(self().slot())
+                && readyCheck.level() > 0 == (dungeon == null);
+    }
+
+    /** Auswertung des letzten Dungeons oder {@code null}. */
+    public Message.DungeonEnded lastResult() {
+        return lastResult;
+    }
+
+    /** Geänderte Tiles seit dem letzten Aufruf, in {@link #map} schon eingetragen. */
+    public List<Message.TileChanged> drainTileChanges() {
+        List<Message.TileChanged> result = List.copyOf(tileChanges);
+        tileChanges.clear();
+        return result;
+    }
+
+    /** Bittet um den Aufbruch in einen Dungeon. Ob das geht, entscheidet der Server. */
+    public void requestDungeon(int level) {
+        if (status == Status.PLAYING) {
+            send(new Message.StartDungeon(level));
+        }
+    }
+
+    public void answer(boolean ready) {
+        if (isAsked()) {
+            send(new Message.Answer(ready));
+        }
+    }
+
+    /** Was die Taste zum Benutzen gerade auslöst. Hilfe für einen Mitspieler geht vor, dann {@code null}. */
+    public Tile usable() {
+        PlayerState state = prediction.state();
+        boolean helping = others(0).stream().anyMatch(other -> other.state().isDowned()
+                && HitTest.circles(other.state().x(), other.state().y(), state.x(), state.y(),
+                data.player().recovery().reviveRange()));
+        return state.isOut() || helping ? null : Usable.near(map, state.x(), state.y());
+    }
+
+    /** Mitspieler, dem die ausgeschiedene eigene Figur zuschaut, sonst {@code null}. */
+    public RemotePlayer watched(float alpha) {
+        if (snapshots.isEmpty() || !prediction.state().isDead()) {
+            return null;
+        }
+        int target = Spectating.target(snapshots.lastEntry().getValue().players());
+        return others(alpha).stream().filter(other -> other.info().playerId() == target).findFirst().orElse(null);
+    }
+
+    /** Server-Tick, zu dem die eigene Eingabe wirkt. Danach richtet sich das Bild der Stacheln. */
+    public int trapTick() {
+        return (int) Math.max(0, Math.round(inputTick(0)));
     }
 
     /** Karte, ab Status {@link Status#PLAYING} gesetzt. */
@@ -235,6 +321,11 @@ public final class GameClient {
     private void handle(Message.FromServer message) throws ProtocolException {
         switch (message) {
             case Message.Welcome welcome -> start(welcome);
+            case Message.EnterArea area -> enter(area);
+            case Message.TileChanged changed -> change(changed);
+            case Message.Progress now -> progress = now;
+            case Message.ReadyCheck check -> readyCheck = check;
+            case Message.DungeonEnded ended -> lastResult = ended;
             case Message.Snapshot snapshot -> apply(snapshot);
             case Message.PlayerJoined joined -> players.put(joined.playerId(), joined);
             case Message.PlayerLeft left -> players.remove(left.playerId());
@@ -244,26 +335,53 @@ public final class GameClient {
     }
 
     private void start(Message.Welcome welcome) throws ProtocolException {
-        if (status != Status.CONNECTING) {
+        if (playerId != 0) {
             throw new ProtocolException("Doppelte Begrüßung");
-        }
-        TileMap generated = TestMapGenerator.generate(welcome.worldSeed());
-        if (generated.checksum() != welcome.mapChecksum()) {
-            fail(Failure.MAP_MISMATCH);
-            return;
         }
         playerId = welcome.playerId();
         worldSeed = welcome.worldSeed();
-        map = generated;
+    }
+
+    /** Erzeugt die Karte des neuen Ortes und vergisst alles vom alten. */
+    private void enter(Message.EnterArea area) throws ProtocolException {
+        if (playerId == 0 || area.visit() <= visit) {
+            throw new ProtocolException("Unerwarteter Ortswechsel");
+        }
+        requireKnown(area.state().weapon(), data.weapons());
+        Dungeon generated = area.level() == 0 ? null
+                : DungeonGenerator.generate(worldSeed, area.level(), area.level(), data.dungeon());
+        TileMap newMap = generated == null ? TestMapGenerator.generate(worldSeed) : generated.map();
+        if (newMap.checksum() != area.mapChecksum()) {
+            fail(Failure.MAP_MISMATCH);
+            return;
+        }
+        visit = area.visit();
+        dungeon = generated;
+        map = newMap;
         movement = new PlayerMovement(map, data);
-        requireKnown(welcome.state().weapon(), data.weapons());
-        prediction = new Prediction(movement, welcome.state());
+        prediction = new Prediction(movement, area.state());
+        // Die neue Vorhersage zählt ihre Eingaben wieder ab 1.
+        inputClock = new SnapshotClock(0);
+        shots = new Shots(data);
+        snapshots.clear();
+        others.clear();
+        enemies.clear();
+        hits.clear();
+        tileChanges.clear();
         status = Status.PLAYING;
     }
 
+    private void change(Message.TileChanged changed) throws ProtocolException {
+        if (map == null || !map.contains(changed.x(), changed.y())) {
+            throw new ProtocolException("Tile außerhalb der Karte");
+        }
+        map.set(changed.x(), changed.y(), changed.type());
+        tileChanges.add(changed);
+    }
+
     private void apply(Message.Snapshot snapshot) throws ProtocolException {
-        // UDP kann die Begrüßung überholen und Updates vertauschen.
-        if (status != Status.PLAYING || snapshot.tick() <= lastServerTick) {
+        // UDP kann die Begrüßung oder einen Ortswechsel überholen und Updates vertauschen.
+        if (status != Status.PLAYING || snapshot.visit() != visit || snapshot.tick() <= lastServerTick) {
             return;
         }
         WorldState base = snapshot.baseTick() == 0 ? WorldState.EMPTY : snapshots.get(snapshot.baseTick());

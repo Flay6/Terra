@@ -26,7 +26,12 @@ public final class Balancing {
 
     /** Gegner in einem Lager. */
     public int campSize(int players) {
-        return config.campSize() + (int) Math.ceil(config.coopEnemies() * (Math.max(1, players) - 1));
+        return groupSize(config.campSize(), players);
+    }
+
+    /** Größe einer Gegnergruppe, im Koop etwas mehr. */
+    public int groupSize(int base, int players) {
+        return base + (int) Math.ceil(config.coopEnemies() * (Math.max(1, players) - 1));
     }
 
     /**

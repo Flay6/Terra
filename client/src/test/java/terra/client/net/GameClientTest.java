@@ -51,7 +51,7 @@ class GameClientTest {
     @Test
     void playsAgainstRealServerThread() throws InterruptedException {
         GameClient threaded;
-        try (LocalServer server = LocalServer.start(7, DATA)) {
+        try (LocalServer server = LocalServer.start(7, DATA, 1)) {
             threaded = new GameClient(server.connect(), DATA, "Anna");
             long deadline = System.nanoTime() + 10_000_000_000L;
             int ticks = 0;
@@ -73,7 +73,8 @@ class GameClientTest {
     @Test
     void differentMapIsReported() {
         GameClient client = new GameClient(pair.client(), DATA, "Anna");
-        send(new Message.Welcome(1, 7, 12345, PlayerState.spawn(0, 0, DATA.player())));
+        send(new Message.Welcome(1, 7));
+        send(new Message.EnterArea(1, 0, 12345, PlayerState.spawn(0, 0, DATA.player())));
         client.tick(PlayerInput.NONE);
         assertEquals(Failure.MAP_MISMATCH, client.failure());
     }
