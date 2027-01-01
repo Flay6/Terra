@@ -1,5 +1,31 @@
 {
   "speed": 90,
   "hitboxWidth": 10,
-  "hitboxHeight": 6
+  "hitboxHeight": 6,
+  "bodyRadius": 7,
+  "health": 100,
+  "stamina": 100,
+  "mana": 60,
+  "staminaPerSecond": 24,
+  "manaPerSecond": 7,
+  "attack": 10,
+  "defense": 0,
+  "critChance": 0.08,
+  "critFactor": 1.6,
+  "dodge": {
+    "ticks": 18,
+    "protectedTicks": 14,
+    "speed": 215,
+    "staminaCost": 28
+  },
+  "recovery": {
+    "healDelaySeconds": 5,
+    "healPerSecond": 7,
+    "hurtProtectionSeconds": 0.4,
+    "downSeconds": 30,
+    "reviveSeconds": 2,
+    "reviveRange": 32,
+    "reviveHealth": 0.4,
+    "defeatSeconds": 3
+  }
 }

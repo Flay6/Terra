@@ -11,6 +11,14 @@ public final class GameConstants {
 
     public static final int TILE_SIZE = 16;
 
+    /** Sichtbarer Ausschnitt der Welt in Pixeln, für Bild und Auswahl der gesendeten Gegner. */
+    public static final int VIEW_WIDTH = 640;
+    public static final int VIEW_HEIGHT = 360;
+
+    public static int ticks(float seconds) {
+        return Math.round(seconds * TICKS_PER_SECOND);
+    }
+
     private GameConstants() {
     }
 }

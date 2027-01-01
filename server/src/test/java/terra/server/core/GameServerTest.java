@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import terra.shared.data.GameData;
 import terra.shared.entity.InputButtons;
+import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
 import terra.shared.net.Connection;
 import terra.shared.net.Connection.Delivery;
@@ -186,22 +187,22 @@ class GameServerTest {
         server.tick();
         Message.Snapshot full = lastSnapshot(first);
         assertEquals(0, full.baseTick());
-        assertEquals(2, full.changed().size());
+        assertEquals(2, full.players().changed().size());
 
-        send(first, new Message.Inputs(full.tick(), List.of(new Message.Input(1, 0))));
+        send(first, new Message.Inputs(full.tick(), List.of(new Message.Input(1, PlayerInput.NONE))));
         server.tick();
         server.tick();
         Message.Snapshot unchanged = lastSnapshot(first);
         assertEquals(full.tick(), unchanged.baseTick());
-        assertTrue(unchanged.changed().isEmpty() && unchanged.removed().isEmpty());
+        assertTrue(unchanged.players().isEmpty());
 
         second.close();
         server.tick();
         server.tick();
-        assertEquals(List.of(2), lastSnapshot(first).removed());
+        assertEquals(List.of(2), lastSnapshot(first).players().removed());
 
         // Eine erfundene Bestätigung darf nichts ändern, eine veraltete führt zum vollständigen Stand.
-        send(first, new Message.Inputs(1_000_000, List.of(new Message.Input(2, 0))));
+        send(first, new Message.Inputs(1_000_000, List.of(new Message.Input(2, PlayerInput.NONE))));
         for (int tick = 0; tick < 200; tick++) {
             server.tick();
             receive(first);
@@ -210,7 +211,7 @@ class GameServerTest {
         server.tick();
         Message.Snapshot late = lastSnapshot(first);
         assertEquals(0, late.baseTick());
-        assertEquals(1, late.changed().size());
+        assertEquals(1, late.players().changed().size());
     }
 
     @Test
@@ -242,13 +243,13 @@ class GameServerTest {
     }
 
     private static Message.Inputs inputs(int sequence, int buttons) {
-        return new Message.Inputs(0, List.of(new Message.Input(sequence, buttons)));
+        return new Message.Inputs(0, List.of(new Message.Input(sequence, PlayerInput.keys(buttons))));
     }
 
     /** Einzige Figur eines vollständigen Updates. */
     private static PlayerState state(Message.Snapshot snapshot) {
         assertEquals(0, snapshot.baseTick());
-        return snapshot.changed().getFirst().state();
+        return snapshot.players().changed().values().iterator().next();
     }
 
     private static void send(Connection client, Message.FromClient message) {

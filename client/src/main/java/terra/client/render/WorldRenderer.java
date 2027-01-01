@@ -11,12 +11,11 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
 
-import terra.shared.core.GameConstants;
-import terra.shared.net.MessageCodec;
 import terra.shared.world.TileMap;
 
 /**
@@ -25,19 +24,20 @@ import terra.shared.world.TileMap;
  */
 public final class WorldRenderer implements Disposable {
     /** Alles, was ein Bild außer der Karte braucht. {@code place} ist {@code null} für die Tageszeit. */
-    public record Scene(CameraView camera, List<Figure> figures, double hour, String place, float delta) {
+    public record Scene(CameraView camera, List<Figure> figures, List<Mark> marks, List<Glow> glows, Bursts bursts,
+                        double hour, String place, float delta) {
     }
 
     private static final int WIDTH = PixelViewport.WIDTH;
     private static final int HEIGHT = PixelViewport.HEIGHT;
-    private static final float WALK_FRAME_SECONDS = 0.12f;
     private static final float FLAME_FRAME_SECONDS = 0.11f;
     private static final int TREE_MAX_WIDTH = 96;
     private static final int TREE_MAX_HEIGHT = 128;
     /** So weit außerhalb des Bildes kann ein Baum stehen, dessen Schatten noch hineinreicht. */
     private static final int SHADOW_REACH_X = 230;
-    /** Abstand der Füße zum unteren Bildrand der Figur. */
-    private static final int FOOT_OFFSET = 4;
+    /** So viele Figuren können zugleich hinter Baumkronen sichtbar bleiben, siehe world.frag. */
+    private static final int MAX_UNCOVERED_FIGURES = 20;
+    private static final float FIGURE_HEIGHT_ABOVE = 0.1f;
     private static final int TORCH_LIGHT_HEIGHT = 22;
     private static final int TORCH_LIGHT_RADIUS = 108;
     private static final int TORCH_FLAME_HEIGHT = 17;
@@ -81,7 +81,8 @@ public final class WorldRenderer implements Disposable {
     private final WorldBatch sprites = new WorldBatch();
     private final SpriteBatch batch = new SpriteBatch();
     private final Matrix4 projection = new Matrix4();
-    private final float[] figureData = new float[MessageCodec.MAX_PLAYERS * 3];
+    private final ShapeRenderer shapes = new ShapeRenderer();
+    private final float[] figureData = new float[MAX_UNCOVERED_FIGURES * 3];
     private float time;
     private LightMood mood;
     private SunDirection sun;
@@ -114,7 +115,7 @@ public final class WorldRenderer implements Disposable {
     public void render(Scene scene) {
         time += scene.delta();
         CameraView camera = scene.camera();
-        List<Figure> figures = scene.figures().stream()
+        List<Figure> figures = scene.figures().stream().filter(figure -> isInView(figure, camera))
                 .sorted(Comparator.comparingInt(Figure::y).reversed()).toList();
         mood = scene.place() == null ? moods.at(scene.hour()) : moods.place(scene.place());
         sun = scene.place() == null ? SunDirection.at(scene.hour()) : SunDirection.FIXED;
@@ -126,14 +127,16 @@ public final class WorldRenderer implements Disposable {
         Gdx.gl.glDisable(GL20.GL_BLEND);
         drawWorld(camera, figures);
         drawShadows(camera, figures);
-        drawLight(camera, figures);
+        drawLight(camera, figures, scene.glows());
         compose();
+        drawMarks(camera, scene.marks());
         if (settings.isOn(Effect.SUN_RAYS)) {
             drawRays(camera);
         }
         if (settings.isOn(Effect.PARTICLES)) {
             drawParticles(camera);
         }
+        drawGlows(camera, scene.glows(), scene.bursts());
         if (settings.isOn(Effect.BLOOM)) {
             drawBloom();
         }
@@ -169,7 +172,7 @@ public final class WorldRenderer implements Disposable {
         setCamera(worldShader, camera);
         worldShader.setUniformf("u_texel", 1f / atlas.texture().getWidth(), 1f / atlas.texture().getHeight());
         worldShader.setUniformf("u_time", time);
-        for (int i = 0; i < figures.size(); i++) {
+        for (int i = 0; i < Math.min(figures.size(), MAX_UNCOVERED_FIGURES); i++) {
             figureData[i * 3] = figures.get(i).x();
             figureData[i * 3 + 1] = figures.get(i).y() + Figure.HEIGHT / 2f;
         }
@@ -223,23 +226,83 @@ public final class WorldRenderer implements Disposable {
 
     private static int coveredFigures(Prop tree, List<Figure> figures, int behind) {
         int mask = 0;
-        for (int i = 0; i < behind; i++) {
+        for (int i = 0; i < Math.min(behind, MAX_UNCOVERED_FIGURES); i++) {
             Figure figure = figures.get(i);
             boolean covered = Math.abs(figure.x() - tree.x()) < (tree.sheet().frameWidth() + Figure.WIDTH) / 2
-                    && figure.y() - FOOT_OFFSET < tree.y() + tree.sheet().frameHeight();
+                    && figure.y() - Figure.FOOT_OFFSET < tree.y() + tree.sheet().frameHeight();
             mask |= covered ? 1 << i : 0;
         }
         return mask;
     }
 
     private void drawFigure(Figure figure) {
-        sprites.draw(region(figure), figure.x() - Figure.WIDTH / 2f, figure.y() - FOOT_OFFSET, 0, 0, 0, 0.1f, 0, 0.1f);
+        Figure.Held held = figure.held();
+        if (held != null && held.behind()) {
+            drawHeld(figure, held);
+        }
+        sprites.drawTurned(region(figure), figure.x(), figure.centerY(), figure.turn(), figure.flash(),
+                figure.flash() > 0 ? EMISSIVE : FIGURE_HEIGHT_ABOVE);
+        if (held != null && !held.behind()) {
+            drawHeld(figure, held);
+        }
+    }
+
+    private void drawHeld(Figure figure, Figure.Held held) {
+        double angle = Math.toRadians(held.degrees());
+        sprites.drawTurned(atlas.get(held.weapon(), 0, 0), figure.x() + (float) Math.cos(angle) * held.reach(),
+                figure.y() + Figure.HAND_HEIGHT + (float) Math.sin(angle) * held.reach(), held.degrees(), 0,
+                FIGURE_HEIGHT_ABOVE);
     }
 
     private TextureRegion region(Figure figure) {
-        SpriteSheet sheet = SpriteSheet.values()[SpriteSheet.PLAYER_1.ordinal() + figure.slot()];
-        int frame = figure.moving() ? (int) (time / WALK_FRAME_SECONDS) % sheet.columns() : 0;
-        return atlas.get(sheet, frame, figure.facing().ordinal());
+        return atlas.get(figure.sheet(), figure.column(), figure.row());
+    }
+
+    private static boolean isInView(Figure figure, CameraView camera) {
+        int margin = 48;
+        return figure.x() > camera.left() - margin && figure.x() < camera.left() + WIDTH + margin
+                && figure.y() > camera.bottom() - margin && figure.y() < camera.bottom() + HEIGHT + margin;
+    }
+
+    /** Ankündigungen von Angriffen liegen über der Landschaft, kein Gras und kein Schatten verdeckt sie. */
+    private void drawMarks(CameraView camera, List<Mark> marks) {
+        if (marks.isEmpty()) {
+            return;
+        }
+        sceneTarget.begin();
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.setProjectionMatrix(projection.setToOrtho2D(camera.left(), camera.bottom(), WIDTH, HEIGHT));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        marks.forEach(mark -> mark.fill(shapes));
+        shapes.end();
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        marks.forEach(mark -> mark.outline(shapes));
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+        sceneTarget.end();
+    }
+
+    /** Geschosse, Hiebe und Funken leuchten selbst und stehen vor allem anderen. */
+    private void drawGlows(CameraView camera, List<Glow> glows, Bursts bursts) {
+        sceneTarget.begin();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        beginBatch(camera);
+        for (Glow shining : glows) {
+            TextureRegion region = atlas.get(shining.sheet(), shining.column(), 0);
+            float width = region.getRegionWidth();
+            float height = region.getRegionHeight();
+            batch.setColor(shining.tint());
+            batch.draw(region, Math.round(shining.x()) - width / 2, Math.round(shining.y()) - height / 2, width / 2,
+                    height / 2, width, height, shining.scale(), shining.scale(), shining.degrees());
+        }
+        bursts.forEachActive(spark -> {
+            batch.setColor(spark.red, spark.green, spark.blue, spark.opacity());
+            batch.draw(dot, Math.round(spark.x), Math.round(spark.y), spark.size, spark.size);
+        });
+        batch.end();
+        batch.setBlendFunction(GL20.GL_ONE, GL20.GL_ONE);
+        sceneTarget.end();
     }
 
     /** Rot: Schatten der Sonne, Grün: Kontaktschatten direkt unter den Dingen. */
@@ -262,8 +325,8 @@ public final class WorldRenderer implements Disposable {
         }
         for (Figure figure : figures) {
             sprites.drawContact(atlas.blob(), figure.x(), figure.y() - 2, 18, 8);
-            if (cast) {
-                sprites.drawShadow(region(figure), figure.x() - Figure.WIDTH / 2f, figure.y() - 2, sun, 0);
+            if (cast && figure.turn() == 0) {
+                sprites.drawShadow(region(figure), figure.x() - figure.width() / 2f, figure.y() - 2, sun, 0);
             }
         }
         drawCalls += sprites.end();
@@ -282,7 +345,7 @@ public final class WorldRenderer implements Disposable {
         }
     }
 
-    private void drawLight(CameraView camera, List<Figure> figures) {
+    private void drawLight(CameraView camera, List<Figure> figures, List<Glow> glows) {
         lightTarget.begin();
         lightShader.bind();
         setCamera(lightShader, camera);
@@ -297,12 +360,12 @@ public final class WorldRenderer implements Disposable {
         lightShader.setUniformf("u_time", time);
         pass.draw(lightShader);
         if (settings.isOn(Effect.POINT_LIGHTS)) {
-            drawPointLights(camera, figures);
+            drawPointLights(camera, figures, glows);
         }
         lightTarget.end();
     }
 
-    private void drawPointLights(CameraView camera, List<Figure> figures) {
+    private void drawPointLights(CameraView camera, List<Figure> figures, List<Glow> glows) {
         beginBatch(camera);
         for (Prop torch : scenery.torches()) {
             double flicker = 0.9 + 0.06 * Math.sin(time * 11 + torch.x()) + 0.05 * Math.sin(time * 17.3 + torch.y());
@@ -310,10 +373,16 @@ public final class WorldRenderer implements Disposable {
             pointLight(camera, torch.x(), torch.y() + TORCH_LIGHT_HEIGHT, TORCH_LIGHT_RADIUS,
                     strength, strength * 0.62f, strength * 0.27f);
         }
-        // Ein schwacher Schein hält alle Spieler auch nachts gut sichtbar.
-        float around = 0.2f * mood.darkness();
+        // Ein schwacher Schein hält alle Figuren auch nachts gut sichtbar.
+        float around = 0.32f * mood.darkness();
         for (Figure figure : figures) {
             pointLight(camera, figure.x(), figure.y() + 10, 54, around, around * 0.95f, around * 0.8f);
+        }
+        for (Glow shining : glows) {
+            if (shining.lightRadius() > 0) {
+                pointLight(camera, shining.x(), shining.y(), shining.lightRadius(), shining.light().r * 0.4f,
+                        shining.light().g * 0.4f, shining.light().b * 0.4f);
+            }
         }
         if (settings.isOn(Effect.PARTICLES)) {
             particles.forEachVisible(particle -> {
@@ -474,5 +543,6 @@ public final class WorldRenderer implements Disposable {
         pass.dispose();
         sprites.dispose();
         batch.dispose();
+        shapes.dispose();
     }
 }

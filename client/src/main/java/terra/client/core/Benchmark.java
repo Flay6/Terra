@@ -13,17 +13,28 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 
+import terra.client.net.GameClient;
 import terra.client.render.PixelViewport;
 import terra.client.render.Quality;
+import terra.shared.data.GameData;
+import terra.shared.entity.EnemyAction;
 import terra.shared.entity.InputButtons;
+import terra.shared.entity.PlayerInput;
+import terra.shared.entity.PlayerState;
 
 /**
  * Spielt feste Szenen ohne Bildsynchronisation ab, misst die Zeit je Bild und speichert von jeder Szene
  * ein Bildschirmfoto. Die Figur läuft dabei hin und her.
  */
 final class Benchmark {
-    /** {@code place} ist {@code null} für die Tageszeit. */
-    record Step(String name, Quality quality, double hour, String place) {
+    /**
+     * @param place {@code null} für die Tageszeit
+     * @param fight Gegner suchen und kämpfen statt hin und her zu laufen
+     */
+    record Step(String name, Quality quality, double hour, String place, boolean fight) {
+        private Step(String name, Quality quality, double hour, String place) {
+            this(name, quality, hour, place, false);
+        }
     }
 
     private static final float WARM_UP_SECONDS = 0.5f;
@@ -37,17 +48,30 @@ final class Benchmark {
             new Step("mittel-morgen", Quality.MEDIUM, 8.5, null),
             new Step("niedrig-morgen", Quality.LOW, 8.5, null),
             new Step("hoch-walddungeon", Quality.HIGH, 12, "forest"),
-            new Step("hoch-vulkan", Quality.HIGH, 12, "volcano"));
+            new Step("hoch-vulkan", Quality.HIGH, 12, "volcano"),
+            new Step("kampf-morgen", Quality.HIGH, 8.5, null, true),
+            new Step("kampf-mittag", Quality.HIGH, 13, null, true),
+            new Step("kampf-nacht", Quality.HIGH, 23, null, true),
+            new Step("kampf-niedrig", Quality.LOW, 17, null, true),
+            new Step("kampf-hoehle", Quality.HIGH, 12, "cave", true));
+    /** Länger wird vor einer Kampfszene nicht nach Gegnern gesucht. */
+    private static final float MAX_SEARCH_SECONDS = 20;
 
     private final Path folder;
+    private final GameClient client;
+    private final DemoPlayer fighter;
     private final List<String> report = new ArrayList<>();
     private final List<Float> frames = new ArrayList<>();
     private int index;
     private float stepTime;
     private float totalTime;
+    private float searchTime;
+    private boolean searchDone;
 
-    Benchmark(Path folder) {
+    Benchmark(Path folder, GameClient client, GameData data) {
         this.folder = folder;
+        this.client = client;
+        this.fighter = new DemoPlayer(client, data, 3);
         report.add(String.format(Locale.ROOT, "%-18s %8s %12s %12s %8s", "Szene", "FPS", "Mittel ms", "99% ms", "Sprites"));
     }
 
@@ -55,9 +79,19 @@ final class Benchmark {
         return STEPS.get(index);
     }
 
-    /** Tasten der laufenden Figur. */
-    int buttons() {
-        return (int) (totalTime / TURN_SECONDS) % 2 == 0 ? InputButtons.RIGHT : InputButtons.LEFT;
+    /** Eingabe der Figur für den nächsten Tick. */
+    PlayerInput nextInput() {
+        if (step().fight()) {
+            return fighter.next();
+        }
+        return PlayerInput.keys((int) (totalTime / TURN_SECONDS) % 2 == 0 ? InputButtons.RIGHT : InputButtons.LEFT);
+    }
+
+    /** Mindestens ein Gegner greift in der Nähe an. */
+    private boolean isFighting() {
+        PlayerState self = client.prediction().state();
+        return client.enemies(0).stream().anyMatch(enemy -> enemy.state().action() == EnemyAction.WINDUP
+                && Math.abs(enemy.state().x() - self.x()) < 200 && Math.abs(enemy.state().y() - self.y()) < 120);
     }
 
     /**
@@ -68,10 +102,18 @@ final class Benchmark {
     boolean frameDone(float delta, int sprites) {
         stepTime += delta;
         totalTime += delta;
+        if (step().fight() && !searchDone) {
+            searchTime += delta;
+            searchDone = isFighting() || searchTime > MAX_SEARCH_SECONDS;
+            stepTime = 0;
+            return false;
+        }
         if (stepTime > WARM_UP_SECONDS) {
             frames.add(delta * 1000);
         }
-        if (stepTime < WARM_UP_SECONDS + MEASURE_SECONDS) {
+        float end = WARM_UP_SECONDS + MEASURE_SECONDS;
+        // Das Bild einer Kampfszene soll möglichst auch einen angekündigten Angriff zeigen.
+        if (stepTime < end || step().fight() && !isFighting() && stepTime < 4 * end) {
             return false;
         }
         try {
@@ -81,6 +123,8 @@ final class Benchmark {
         }
         frames.clear();
         stepTime = 0;
+        searchTime = 0;
+        searchDone = false;
         index++;
         if (index < STEPS.size()) {
             return false;

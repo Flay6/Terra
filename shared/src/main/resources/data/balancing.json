@@ -1,0 +1,13 @@
+{
+  "healthGrowth": 1.08,
+  "healthPower": 3,
+  "damageGrowth": 1.045,
+  "damagePower": 1.5,
+  "growthEndLevel": 100,
+  "damageVariance": 0.1,
+  "coopHealth": 0.6,
+  "coopEnemies": 0.5,
+  "camps": 12,
+  "campSize": 3,
+  "campRespawnSeconds": 30
+}

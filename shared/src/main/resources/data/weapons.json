@@ -1,0 +1,35 @@
+[
+  {
+    "id": "sword",
+    "attack": {
+      "windupTicks": 6, "ticks": 20, "damage": 1.2, "knockback": 150, "interrupts": false,
+      "staminaCost": 0, "manaCost": 0, "moveFactor": 0.5, "lunge": 90, "range": 34, "arc": 120
+    },
+    "special": {
+      "windupTicks": 12, "ticks": 34, "damage": 2.2, "knockback": 260, "interrupts": true,
+      "staminaCost": 35, "manaCost": 0, "moveFactor": 0.6, "lunge": 0, "range": 44, "arc": 360
+    }
+  },
+  {
+    "id": "bow",
+    "attack": {
+      "windupTicks": 14, "ticks": 30, "damage": 1.3, "knockback": 90, "interrupts": false,
+      "staminaCost": 0, "manaCost": 0, "moveFactor": 0.4, "lunge": 0, "projectile": "arrow"
+    },
+    "special": {
+      "windupTicks": 30, "ticks": 46, "damage": 3, "knockback": 220, "interrupts": true,
+      "staminaCost": 35, "manaCost": 0, "moveFactor": 0.2, "lunge": 0, "projectile": "power_arrow"
+    }
+  },
+  {
+    "id": "staff",
+    "attack": {
+      "windupTicks": 6, "ticks": 16, "damage": 0.8, "knockback": 50, "interrupts": false,
+      "staminaCost": 0, "manaCost": 3, "moveFactor": 0.75, "lunge": 0, "projectile": "spark"
+    },
+    "special": {
+      "windupTicks": 22, "ticks": 42, "damage": 2.6, "knockback": 240, "interrupts": true,
+      "staminaCost": 0, "manaCost": 22, "moveFactor": 0.3, "lunge": 0, "projectile": "fireball"
+    }
+  }
+]

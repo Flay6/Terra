@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +15,7 @@ import terra.shared.net.SimulatedConnection.Conditions;
 class SimulatedConnectionTest {
     private static final byte[] RELIABLE = MessageCodec.encode(new Message.PlayerLeft(1));
     private static final byte[] UNRELIABLE =
-            MessageCodec.encode(new Message.Snapshot(1, 0, 0, List.of(), List.of()));
+            MessageCodec.encode(new Message.Snapshot(1, 0, 0, Delta.none(), Delta.none(), Delta.none()));
 
     private final MemoryConnection.Pair pair = MemoryConnection.createPair();
     private long nanos = 5;

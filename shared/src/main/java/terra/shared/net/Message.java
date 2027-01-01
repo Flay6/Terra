@@ -1,11 +1,11 @@
 package terra.shared.net;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
 
+import terra.shared.entity.EnemyState;
+import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.ProjectileState;
 
 /** Alle Nachrichten zwischen Client und Server. */
 public sealed interface Message {
@@ -22,7 +22,7 @@ public sealed interface Message {
     }
 
     /** Eingabe eines Client-Ticks. Die Nummer beginnt bei 1 und steigt immer. */
-    record Input(int sequence, int buttons) {
+    record Input(int sequence, PlayerInput keys) {
     }
 
     /**
@@ -50,34 +50,32 @@ public sealed interface Message {
      * Zustand zu einem Server-Tick, mit der letzten verrechneten Eingabe des Empfängers. Enthält nur
      * die Unterschiede zum Update {@code baseTick}, das der Empfänger bestätigt hat (0 = leerer Stand).
      */
-    record Snapshot(int tick, int baseTick, int lastInputSequence, List<PlayerEntry> changed, List<Integer> removed)
-            implements FromServer {
-        public Snapshot {
-            changed = List.copyOf(changed);
-            removed = List.copyOf(removed);
-        }
-
-        public static Snapshot between(int baseTick, Map<Integer, PlayerState> base,
-                                       int tick, Map<Integer, PlayerState> current, int lastInputSequence) {
-            List<PlayerEntry> changed = current.entrySet().stream()
-                    .filter(entry -> !entry.getValue().equals(base.get(entry.getKey())))
-                    .map(entry -> new PlayerEntry(entry.getKey(), entry.getValue()))
-                    .toList();
-            Set<Integer> present = current.keySet();
-            List<Integer> removed = base.keySet().stream().filter(id -> !present.contains(id)).toList();
-            return new Snapshot(tick, baseTick, lastInputSequence, changed, removed);
+    record Snapshot(int tick, int baseTick, int lastInputSequence, Delta<PlayerState> players,
+                    Delta<EnemyState> enemies, Delta<ProjectileState> projectiles) implements FromServer {
+        public static Snapshot between(int baseTick, WorldState base, int tick, WorldState current,
+                                       int lastInputSequence) {
+            return new Snapshot(tick, baseTick, lastInputSequence, Delta.between(base.players(), current.players()),
+                    Delta.between(base.enemies(), current.enemies()),
+                    Delta.between(base.projectiles(), current.projectiles()));
         }
 
         /** Stellt den vollständigen Stand wieder her. */
-        public Map<Integer, PlayerState> applyTo(Map<Integer, PlayerState> base) {
-            Map<Integer, PlayerState> result = new TreeMap<>(base);
-            removed.forEach(result::remove);
-            changed.forEach(entry -> result.put(entry.playerId(), entry.state()));
-            return result;
+        public WorldState applyTo(WorldState base) {
+            return new WorldState(players.applyTo(base.players()), enemies.applyTo(base.enemies()),
+                    projectiles.applyTo(base.projectiles()));
         }
     }
 
-    record PlayerEntry(int playerId, PlayerState state) {
+    /**
+     * Ein Treffer, für Schadenszahlen und Trefferwirkung. Das neue Leben steht im nächsten Zustandsupdate.
+     *
+     * @param onEnemy  Gegner oder Spieler getroffen
+     * @param targetId Nummer des Getroffenen
+     * @param sourceId Spieler, der getroffen hat, 0 bei Gegnern
+     * @param lethal   besiegt oder kampfunfähig
+     */
+    record Hit(boolean onEnemy, int targetId, int sourceId, float x, float y, float amount, boolean critical,
+               boolean lethal) implements FromServer {
     }
 
     record Disconnect(DisconnectReason reason) implements FromServer {

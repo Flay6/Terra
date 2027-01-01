@@ -67,6 +67,30 @@ final class WorldBatch implements Disposable {
         vertex(x + bend, y + height, region.getU(), region.getV(), flutter, mask, glow, top);
     }
 
+    /**
+     * Zeichnet eine Figur oder etwas in ihrer Hand, gedreht um die Mitte.
+     *
+     * @param degrees gegen den Uhrzeigersinn
+     * @param flash   0 bis 1, Anteil von Weiß
+     */
+    void drawTurned(TextureRegion region, float centerX, float centerY, float degrees, float flash, float heightAbove) {
+        float halfWidth = region.getRegionWidth() / 2f;
+        float halfHeight = region.getRegionHeight() / 2f;
+        double angle = Math.toRadians(degrees);
+        float cos = (float) Math.cos(angle);
+        float sin = (float) Math.sin(angle);
+        float rightX = cos * halfWidth;
+        float rightY = sin * halfWidth;
+        float upX = -sin * halfHeight;
+        float upY = cos * halfHeight;
+        float white = flash > 0 ? 2 + flash : 0;
+        reserve();
+        vertex(centerX - rightX - upX, centerY - rightY - upY, region.getU(), region.getV2(), 0, 0, white, heightAbove);
+        vertex(centerX + rightX - upX, centerY + rightY - upY, region.getU2(), region.getV2(), 0, 0, white, heightAbove);
+        vertex(centerX + rightX + upX, centerY + rightY + upY, region.getU2(), region.getV(), 0, 0, white, heightAbove);
+        vertex(centerX - rightX + upX, centerY - rightY + upY, region.getU(), region.getV(), 0, 0, white, heightAbove);
+    }
+
     /** Legt die Form eines Sprites als Schatten auf den Boden, der Fußpunkt bleibt stehen. */
     void drawShadow(TextureRegion region, float x, float y, SunDirection sun, float bend) {
         int width = region.getRegionWidth();

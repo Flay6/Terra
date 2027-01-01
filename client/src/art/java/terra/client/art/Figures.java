@@ -144,7 +144,7 @@ final class Figures {
         }
     }
 
-    private static Canvas mirror(Canvas source) {
+    static Canvas mirror(Canvas source) {
         Canvas result = new Canvas(source.width, source.height);
         for (int y = 0; y < source.height; y++) {
             for (int x = 0; x < source.width; x++) {

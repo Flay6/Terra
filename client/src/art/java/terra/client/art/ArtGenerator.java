@@ -72,6 +72,17 @@ public final class ArtGenerator {
             case GROUND_EARTH -> Grounds.earth(seed);
             case GROUND_SHORE -> Grounds.shore(seed);
             case GROUND_WATER -> Grounds.waterBed(seed);
+            case THORNLING -> Creatures.thornling(column, row == 1);
+            case SPORELING -> Creatures.sporeling(column, row == 1);
+            case SWORD -> Weapons.sword();
+            case BOW -> Weapons.bow();
+            case STAFF -> Weapons.staff();
+            case ARROW -> Weapons.arrow();
+            case POWER_ARROW -> Weapons.powerArrow(column);
+            case SPARK -> Weapons.orb(width, height, column, 0x3aa0ff, 0x9fe4ff, 0xffffff);
+            case FIREBALL -> Weapons.fireball(width, height, column);
+            case SPORE -> Weapons.orb(width, height, column, 0xa01c7c, 0xff5cc8, 0xffe0f4);
+            case SLASH -> Weapons.slash(width, column);
         };
     }
 }

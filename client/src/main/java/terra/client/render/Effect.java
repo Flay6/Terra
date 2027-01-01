@@ -9,5 +9,6 @@ public enum Effect {
     POINT_LIGHTS,
     PARTICLES,
     BLOOM,
-    GRADING
+    GRADING,
+    SCREEN_SHAKE
 }

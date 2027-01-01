@@ -6,17 +6,28 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
+import terra.shared.core.Angles;
 import terra.shared.entity.Direction;
+import terra.shared.entity.EnemyAction;
+import terra.shared.entity.EnemyState;
 import terra.shared.entity.InputButtons;
+import terra.shared.entity.PlayerAction;
+import terra.shared.entity.PlayerInput;
 import terra.shared.entity.PlayerState;
+import terra.shared.entity.ProjectileState;
 
 /** Eigenes Binärformat. Beim Lesen wird jeder Wert geprüft, überzählige Bytes gelten als Fehler. */
 public final class MessageCodec {
-    public static final int PROTOCOL_VERSION = 3;
+    public static final int PROTOCOL_VERSION = 4;
     public static final int MAX_MESSAGE_BYTES = 1180;
     public static final int MAX_PLAYERS = 4;
     public static final int MAX_INPUTS = 60;
+    /** So viele Gegner und Geschosse passen auch im ungünstigsten Fall zusammen in ein Zustandsupdate. */
+    public static final int MAX_ENEMIES = 24;
+    public static final int MAX_PROJECTILES = 16;
     private static final int MAX_NAME_BYTES = 64;
 
     private static final byte HELLO = 1;
@@ -26,8 +37,16 @@ public final class MessageCodec {
     private static final byte DISCONNECT = 66;
     private static final byte PLAYER_JOINED = 67;
     private static final byte PLAYER_LEFT = 68;
+    private static final byte HIT = 69;
+    /** Genauigkeit der Positionen von Gegnern und Geschossen: Achtelpixel. */
+    private static final float POSITION_STEPS = 8;
 
     private MessageCodec() {
+    }
+
+    /** Rundet eine Position so, wie sie auch beim Empfänger ankommt. */
+    public static float roundPosition(float value) {
+        return Math.round(value * POSITION_STEPS) / POSITION_STEPS;
     }
 
     public static byte[] encode(Message message) {
@@ -40,7 +59,7 @@ public final class MessageCodec {
             case Message.Inputs inputs -> {
                 out.put(INPUTS).putInt(inputs.snapshotTick()).put((byte) inputs.inputs().size());
                 out.putInt(inputs.inputs().isEmpty() ? 0 : inputs.inputs().getFirst().sequence());
-                inputs.inputs().forEach(input -> out.put((byte) input.buttons()));
+                inputs.inputs().forEach(input -> writeKeys(out, input.keys()));
             }
             case Message.Welcome welcome -> {
                 out.put(WELCOME).putInt(welcome.playerId()).putLong(welcome.worldSeed())
@@ -54,13 +73,15 @@ public final class MessageCodec {
             case Message.PlayerLeft left -> out.put(PLAYER_LEFT).putInt(left.playerId());
             case Message.Snapshot snapshot -> {
                 out.put(SNAPSHOT).putInt(snapshot.tick()).putInt(snapshot.baseTick())
-                        .putInt(snapshot.lastInputSequence()).put((byte) snapshot.changed().size());
-                for (Message.PlayerEntry entry : snapshot.changed()) {
-                    out.putInt(entry.playerId());
-                    writeState(out, entry.state());
-                }
-                out.put((byte) snapshot.removed().size());
-                snapshot.removed().forEach(out::putInt);
+                        .putInt(snapshot.lastInputSequence());
+                writeDelta(out, snapshot.players(), MessageCodec::writeState);
+                writeDelta(out, snapshot.enemies(), MessageCodec::writeEnemy);
+                writeDelta(out, snapshot.projectiles(), MessageCodec::writeProjectile);
+            }
+            case Message.Hit hit -> {
+                out.put(HIT).put(flag(hit.onEnemy())).putInt(hit.targetId()).putInt(hit.sourceId());
+                out.putFloat(hit.x()).putFloat(hit.y());
+                out.putFloat(hit.amount()).put(flag(hit.critical())).put(flag(hit.lethal()));
             }
             case Message.Disconnect disconnect -> out.put(DISCONNECT).put((byte) disconnect.reason().ordinal());
         }
@@ -103,6 +124,8 @@ public final class MessageCodec {
                 case SNAPSHOT -> readSnapshot(in);
                 case PLAYER_JOINED -> readPlayerJoined(in);
                 case PLAYER_LEFT -> new Message.PlayerLeft(in.getInt());
+                case HIT -> new Message.Hit(readFlag(in), in.getInt(), in.getInt(), readFinite(in),
+                        readFinite(in), readNotNegative(in), readFlag(in), readFlag(in));
                 case DISCONNECT -> new Message.Disconnect(readEnum(in, DisconnectReason.values()));
                 default -> throw new ProtocolException("Unbekannter Nachrichtentyp: " + type);
             };
@@ -140,11 +163,7 @@ public final class MessageCodec {
         }
         List<Message.Input> inputs = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            int buttons = in.get();
-            if (!InputButtons.isValid(buttons)) {
-                throw new ProtocolException("Ungültige Tasten: " + buttons);
-            }
-            inputs.add(new Message.Input(first + i, buttons));
+            inputs.add(new Message.Input(first + i, readKeys(in)));
         }
         return new Message.Inputs(snapshotTick, inputs);
     }
@@ -165,25 +184,68 @@ public final class MessageCodec {
         if (baseTick < 0 || baseTick >= tick) {
             throw new ProtocolException("Ungültiger Bezug: " + baseTick + " für Tick " + tick);
         }
-        int changedCount = readPlayerCount(in);
-        List<Message.PlayerEntry> changed = new ArrayList<>(changedCount);
+        return new Message.Snapshot(tick, baseTick, lastInputSequence,
+                readDelta(in, MAX_PLAYERS, MessageCodec::readState),
+                readDelta(in, MAX_ENEMIES, MessageCodec::readEnemy),
+                readDelta(in, MAX_PROJECTILES, MessageCodec::readProjectile));
+    }
+
+    private interface Writer<T> {
+        void write(ByteBuffer out, T value);
+    }
+
+    private interface Reader<T> {
+        T read(ByteBuffer in) throws ProtocolException;
+    }
+
+    private static <T> void writeDelta(ByteBuffer out, Delta<T> delta, Writer<T> writer) {
+        out.put((byte) delta.changed().size());
+        delta.changed().forEach((id, value) -> writer.write(out.putInt(id), value));
+        out.put((byte) delta.removed().size());
+        delta.removed().forEach(out::putInt);
+    }
+
+    private static <T> Delta<T> readDelta(ByteBuffer in, int max, Reader<T> reader) throws ProtocolException {
+        int changedCount = readCount(in, max);
+        Map<Integer, T> changed = new TreeMap<>();
         for (int i = 0; i < changedCount; i++) {
-            changed.add(new Message.PlayerEntry(in.getInt(), readState(in)));
+            if (changed.put(in.getInt(), reader.read(in)) != null) {
+                throw new ProtocolException("Doppelte Nummer");
+            }
         }
-        int removedCount = readPlayerCount(in);
+        int removedCount = readCount(in, max);
         List<Integer> removed = new ArrayList<>(removedCount);
         for (int i = 0; i < removedCount; i++) {
             removed.add(in.getInt());
         }
-        return new Message.Snapshot(tick, baseTick, lastInputSequence, changed, removed);
+        return new Delta<>(changed, removed);
     }
 
-    private static int readPlayerCount(ByteBuffer in) throws ProtocolException {
+    private static int readCount(ByteBuffer in, int max) throws ProtocolException {
         int count = in.get();
-        if (count < 0 || count > MAX_PLAYERS) {
-            throw new ProtocolException("Ungültige Spielerzahl: " + count);
+        if (count < 0 || count > max) {
+            throw new ProtocolException("Ungültige Anzahl: " + count);
         }
         return count;
+    }
+
+    private static void writeKeys(ByteBuffer out, PlayerInput keys) {
+        out.putShort((short) keys.buttons()).putShort((short) keys.aim()).put((byte) keys.weapon())
+                .putInt(keys.viewTick());
+    }
+
+    private static PlayerInput readKeys(ByteBuffer in) throws ProtocolException {
+        int buttons = in.getShort();
+        int aim = readAngle(in);
+        int weapon = readIndex(in);
+        int viewTick = in.getInt();
+        if (!InputButtons.isValid(buttons)) {
+            throw new ProtocolException("Ungültige Tasten: " + buttons);
+        }
+        if (viewTick < 0) {
+            throw new ProtocolException("Ungültiger gesehener Tick: " + viewTick);
+        }
+        return new PlayerInput(buttons, aim, weapon, viewTick);
     }
 
     private static void writeName(ByteBuffer out, String name) {
@@ -208,21 +270,111 @@ public final class MessageCodec {
 
     private static void writeState(ByteBuffer out, PlayerState state) {
         out.putFloat(state.x()).putFloat(state.y())
-                .put((byte) state.facing().ordinal()).put((byte) (state.moving() ? 1 : 0));
+                .put((byte) state.facing().ordinal()).put(flag(state.moving()))
+                .put((byte) state.action().ordinal()).putShort((short) state.actionTick())
+                .putShort((short) state.aim()).put((byte) state.weapon())
+                .putFloat(state.health()).putFloat(state.stamina()).putFloat(state.mana())
+                .put((byte) state.revival());
     }
 
     private static PlayerState readState(ByteBuffer in) throws ProtocolException {
-        float x = in.getFloat();
-        float y = in.getFloat();
-        if (!Float.isFinite(x) || !Float.isFinite(y)) {
-            throw new ProtocolException("Ungültige Position");
+        PlayerState state = new PlayerState(readFinite(in), readFinite(in), readEnum(in, Direction.values()),
+                readFlag(in), readEnum(in, PlayerAction.values()), in.getShort(), readAngle(in), readIndex(in),
+                readNotNegative(in), readNotNegative(in), readNotNegative(in), in.get());
+        if (state.actionTick() < 0) {
+            throw new ProtocolException("Ungültige Dauer: " + state.actionTick());
         }
-        Direction facing = readEnum(in, Direction.values());
-        byte moving = in.get();
-        if (moving != 0 && moving != 1) {
-            throw new ProtocolException("Ungültiger Wahrheitswert: " + moving);
+        requirePercent(state.revival());
+        return state;
+    }
+
+    private static void writeEnemy(ByteBuffer out, EnemyState enemy) {
+        out.put((byte) enemy.type());
+        writePosition(out, enemy.x(), enemy.y());
+        out.putShort((short) enemy.aim()).put((byte) enemy.action().ordinal()).putInt(enemy.actionStart())
+                .put((byte) enemy.healthPercent());
+    }
+
+    private static EnemyState readEnemy(ByteBuffer in) throws ProtocolException {
+        EnemyState enemy = new EnemyState(readIndex(in), readPosition(in), readPosition(in), readAngle(in),
+                readEnum(in, EnemyAction.values()), in.getInt(), in.get());
+        requirePercent(enemy.healthPercent());
+        return enemy;
+    }
+
+    private static void writeProjectile(ByteBuffer out, ProjectileState projectile) {
+        out.put((byte) projectile.type());
+        writePosition(out, projectile.startX(), projectile.startY());
+        out.putShort((short) projectile.aim()).putInt(projectile.spawnTick()).put((byte) projectile.owner())
+                .putInt(projectile.sequence());
+    }
+
+    private static ProjectileState readProjectile(ByteBuffer in) throws ProtocolException {
+        ProjectileState projectile = new ProjectileState(readIndex(in), readPosition(in), readPosition(in),
+                readAngle(in), in.getInt(), in.get(), in.getInt());
+        if (projectile.owner() < ProjectileState.ENEMY || projectile.owner() >= MAX_PLAYERS) {
+            throw new ProtocolException("Ungültiger Schütze: " + projectile.owner());
         }
-        return new PlayerState(x, y, facing, moving == 1);
+        return projectile;
+    }
+
+    private static void writePosition(ByteBuffer out, float x, float y) {
+        out.putShort((short) Math.round(x * POSITION_STEPS)).putShort((short) Math.round(y * POSITION_STEPS));
+    }
+
+    private static float readPosition(ByteBuffer in) {
+        return Short.toUnsignedInt(in.getShort()) / POSITION_STEPS;
+    }
+
+    private static int readAngle(ByteBuffer in) throws ProtocolException {
+        int angle = in.getShort();
+        if (!Angles.isValid(angle)) {
+            throw new ProtocolException("Ungültiger Winkel: " + angle);
+        }
+        return angle;
+    }
+
+    /** Stelle in einer Liste der Spieldaten. Ob es sie gibt, weiß erst der Empfänger. */
+    private static int readIndex(ByteBuffer in) throws ProtocolException {
+        int index = in.get();
+        if (index < 0) {
+            throw new ProtocolException("Ungültige Nummer: " + index);
+        }
+        return index;
+    }
+
+    private static void requirePercent(int value) throws ProtocolException {
+        if (value < 0 || value > 100) {
+            throw new ProtocolException("Ungültiger Anteil: " + value);
+        }
+    }
+
+    private static float readFinite(ByteBuffer in) throws ProtocolException {
+        float value = in.getFloat();
+        if (!Float.isFinite(value)) {
+            throw new ProtocolException("Ungültige Zahl: " + value);
+        }
+        return value;
+    }
+
+    private static float readNotNegative(ByteBuffer in) throws ProtocolException {
+        float value = readFinite(in);
+        if (value < 0) {
+            throw new ProtocolException("Ungültiger Wert: " + value);
+        }
+        return value;
+    }
+
+    private static byte flag(boolean value) {
+        return (byte) (value ? 1 : 0);
+    }
+
+    private static boolean readFlag(ByteBuffer in) throws ProtocolException {
+        byte value = in.get();
+        if (value != 0 && value != 1) {
+            throw new ProtocolException("Ungültiger Wahrheitswert: " + value);
+        }
+        return value == 1;
     }
 
     private static <E> E readEnum(ByteBuffer in, E[] values) throws ProtocolException {

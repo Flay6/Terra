@@ -1,18 +1,20 @@
 package terra.server.core;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
+import terra.server.combat.Battle;
 import terra.server.entity.ServerPlayer;
 import terra.server.net.ClientSession;
+import terra.server.net.Interest;
 import terra.shared.core.GameConstants;
 import terra.shared.data.GameData;
 import terra.shared.entity.PlayerMovement;
@@ -23,6 +25,7 @@ import terra.shared.net.Message;
 import terra.shared.net.MessageCodec;
 import terra.shared.net.PlayerNames;
 import terra.shared.net.ProtocolException;
+import terra.shared.net.WorldState;
 import terra.shared.world.TestMapGenerator;
 import terra.shared.world.TileMap;
 
@@ -40,7 +43,9 @@ public final class GameServer {
     private final TileMap map;
     private final int mapChecksum;
     private final int dataChecksum;
+    private final GameData data;
     private final PlayerMovement movement;
+    private final Battle battle;
     private final Queue<Connection> newConnections = new ConcurrentLinkedQueue<>();
     private final List<ClientSession> sessions = new ArrayList<>();
     private int tick;
@@ -51,7 +56,9 @@ public final class GameServer {
         this.map = TestMapGenerator.generate(worldSeed);
         this.mapChecksum = map.checksum();
         this.dataChecksum = data.checksum();
-        this.movement = new PlayerMovement(map, data.player());
+        this.data = data;
+        this.movement = new PlayerMovement(map, data);
+        this.battle = new Battle(map, data, movement, worldSeed);
     }
 
     /** Meldet eine neue Verbindung an. Aus jedem Thread aufrufbar. */
@@ -66,11 +73,11 @@ public final class GameServer {
             readMessages(session);
         }
         removeClosed();
-        for (ClientSession session : sessions) {
-            if (session.player() != null) {
-                session.player().tick(movement);
-            }
-        }
+        List<ServerPlayer> players = sessions.stream().map(ClientSession::player).filter(Objects::nonNull).toList();
+        battle.begin(tick, players);
+        players.forEach(player -> player.tick(movement, battle::release));
+        battle.tick();
+        sendHits();
         if (tick % GameConstants.SNAPSHOT_INTERVAL_TICKS == 0) {
             sendSnapshots();
         }
@@ -173,7 +180,8 @@ public final class GameServer {
             slot++;
         }
         ServerPlayer player = new ServerPlayer(nextPlayerId++, slot, PlayerNames.unique(hello.name(), names),
-                PlayerState.standingAt(map.spawnX() + SPAWN_OFFSETS[slot][0], map.spawnY() + SPAWN_OFFSETS[slot][1]));
+                PlayerState.spawn(map.spawnX() + SPAWN_OFFSETS[slot][0], map.spawnY() + SPAWN_OFFSETS[slot][1],
+                        data.player()));
         session.send(new Message.Welcome(player.id(), worldSeed, mapChecksum, player.state()));
         for (ClientSession other : sessions) {
             if (other.player() != null) {
@@ -203,10 +211,24 @@ public final class GameServer {
                 players.put(session.player().id(), session.player().state());
             }
         }
-        Map<Integer, PlayerState> unchangeable = Collections.unmodifiableMap(players);
         for (ClientSession session : sessions) {
             if (session.player() != null) {
-                session.sendSnapshot(tick, unchangeable);
+                PlayerState viewer = session.player().state();
+                Interest interest = new Interest(viewer, map);
+                session.sendSnapshot(tick, new WorldState(players, battle.visibleEnemies(viewer, interest),
+                        battle.visibleProjectiles(viewer, interest)));
+            }
+        }
+    }
+
+    /** Treffer erfährt nur, wer sie sehen kann. */
+    private void sendHits() {
+        for (Message.Hit hit : battle.drainHits()) {
+            for (ClientSession session : sessions) {
+                if (session.player() != null
+                        && new Interest(session.player().state(), map).contains(hit.x(), hit.y())) {
+                    session.send(hit);
+                }
             }
         }
     }
